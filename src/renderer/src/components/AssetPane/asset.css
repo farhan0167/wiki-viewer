@@ -1,0 +1,25 @@
+.code-viewer pre.shiki {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: visible;
+  background: transparent !important;
+}
+
+.code-viewer pre.shiki code {
+  font-family: inherit;
+  display: block;
+}
+
+.code-viewer-wrap pre.shiki,
+.code-viewer-wrap pre.shiki code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.code-viewer pre.shiki .line {
+  display: inline-block;
+  width: 100%;
+  min-height: 1.4em;
+}

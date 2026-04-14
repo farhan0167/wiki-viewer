@@ -1,0 +1,114 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+/* ─────────────────────────── Design tokens ───────────────────────────
+   Notion-like palette. Light is default; dark kicks in with .theme-dark
+   on <html>. All colors are exposed as Tailwind v4 theme vars via @theme. */
+
+@theme {
+  --color-bg: var(--c-bg);
+  --color-bg-muted: var(--c-bg-muted);
+  --color-bg-hover: var(--c-bg-hover);
+  --color-bg-sel: var(--c-bg-sel);
+  --color-surface: var(--c-surface);
+  --color-border: var(--c-border);
+  --color-border-strong: var(--c-border-strong);
+  --color-text: var(--c-text);
+  --color-text-muted: var(--c-text-muted);
+  --color-text-soft: var(--c-text-soft);
+  --color-accent: var(--c-accent);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-danger: var(--c-danger);
+
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif:
+    'Iowan Old Style', 'Apple Garamond', 'Palatino Linotype', 'Palatino',
+    'Times New Roman', 'Times', ui-serif, serif;
+  --font-mono:
+    'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Monaco,
+    'Cascadia Code', 'Roboto Mono', monospace;
+}
+
+:root {
+  /* Light (Notion default) */
+  --c-bg: #ffffff;
+  --c-bg-muted: #f7f7f5;
+  --c-bg-hover: rgba(55, 53, 47, 0.06);
+  --c-bg-sel: rgba(35, 131, 226, 0.10);
+  --c-surface: #ffffff;
+  --c-border: rgba(55, 53, 47, 0.09);
+  --c-border-strong: rgba(55, 53, 47, 0.16);
+  --c-text: rgb(55, 53, 47);
+  --c-text-muted: rgba(55, 53, 47, 0.65);
+  --c-text-soft: rgba(55, 53, 47, 0.45);
+  --c-accent: rgb(35, 131, 226);
+  --c-accent-soft: rgba(35, 131, 226, 0.14);
+  --c-danger: rgb(212, 76, 71);
+}
+
+.theme-dark {
+  --c-bg: #191919;
+  --c-bg-muted: #202020;
+  --c-bg-hover: rgba(255, 255, 255, 0.055);
+  --c-bg-sel: rgba(35, 131, 226, 0.20);
+  --c-surface: #1f1f1f;
+  --c-border: rgba(255, 255, 255, 0.09);
+  --c-border-strong: rgba(255, 255, 255, 0.16);
+  --c-text: rgba(255, 255, 255, 0.88);
+  --c-text-muted: rgba(255, 255, 255, 0.55);
+  --c-text-soft: rgba(255, 255, 255, 0.35);
+  --c-accent: rgb(82, 156, 233);
+  --c-accent-soft: rgba(82, 156, 233, 0.18);
+  --c-danger: rgb(226, 119, 115);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--c-text);
+  background-color: var(--c-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+/* Scrollbars: narrow, subtle, themed. */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--c-border-strong);
+  border-radius: 8px;
+  border: 2px solid var(--c-bg);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--c-text-soft);
+}
+
+/* Form controls should inherit the theme by default. */
+input,
+select,
+textarea,
+button {
+  color: inherit;
+  font-family: inherit;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--c-accent-soft);
+  outline-offset: -2px;
+}

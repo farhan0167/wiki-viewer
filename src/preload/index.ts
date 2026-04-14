@@ -1,0 +1,120 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { electronAPI } from '@electron-toolkit/preload'
+import {
+  IpcChannels,
+  type AppSettings,
+  type CreateEntryArgs,
+  type DeleteEntryArgs,
+  type FileContent,
+  type FolderEntry,
+  type IndexChangeEvent,
+  type IndexSnapshot,
+  type OpenWorkspaceResult,
+  type PingResult,
+  type RenameEntryArgs,
+  type Schema,
+  type ViewDefinition,
+  type ViewKind,
+  type WikiViewApi,
+  type WorkspaceChangeEvent
+} from '@shared/types'
+
+const api: WikiViewApi = {
+  ping: (message: string): Promise<PingResult> =>
+    ipcRenderer.invoke(IpcChannels.ping, message),
+
+  workspace: {
+    open: (): Promise<OpenWorkspaceResult> => ipcRenderer.invoke(IpcChannels.workspaceOpen),
+    openLast: (): Promise<OpenWorkspaceResult> =>
+      ipcRenderer.invoke(IpcChannels.workspaceOpenLast),
+    refresh: (root: string): Promise<FolderEntry> =>
+      ipcRenderer.invoke(IpcChannels.workspaceRefresh, root),
+    watch: (root: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.workspaceWatch, root),
+    unwatch: (root: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.workspaceUnwatch, root),
+    onChange: (listener: (event: WorkspaceChangeEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: WorkspaceChangeEvent): void =>
+        listener(payload)
+      ipcRenderer.on(IpcChannels.workspaceChanged, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.workspaceChanged, wrapped)
+    }
+  },
+
+  entry: {
+    create: (args: CreateEntryArgs): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryCreate, args),
+    rename: (args: RenameEntryArgs): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryRename, args),
+    delete: (args: DeleteEntryArgs): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.entryDelete, args),
+    revealInFileManager: (path: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.entryReveal, path)
+  },
+
+  file: {
+    read: (path: string): Promise<FileContent> =>
+      ipcRenderer.invoke(IpcChannels.fileRead, path),
+    readText: (path: string): Promise<string> =>
+      ipcRenderer.invoke(IpcChannels.fileReadText, path),
+    writeBody: (path: string, body: string) =>
+      ipcRenderer.invoke(IpcChannels.fileWriteBody, path, body),
+    writeFrontmatter: (path: string, frontmatter: Record<string, unknown>) =>
+      ipcRenderer.invoke(IpcChannels.fileWriteFrontmatter, path, frontmatter)
+  },
+
+  dialog: {
+    confirm: (args: { title?: string; message: string; danger?: boolean }): Promise<boolean> =>
+      ipcRenderer.invoke(IpcChannels.dialogConfirm, args)
+  },
+
+  schema: {
+    read: (): Promise<Schema> => ipcRenderer.invoke(IpcChannels.schemaRead),
+    write: (schema: Schema): Promise<Schema> =>
+      ipcRenderer.invoke(IpcChannels.schemaWrite, schema)
+  },
+
+  shell: {
+    openPath: (path: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.shellOpenPath, path)
+  },
+
+  index: {
+    snapshot: (): Promise<IndexSnapshot> => ipcRenderer.invoke(IpcChannels.indexSnapshot),
+    onChange: (listener: (event: IndexChangeEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: IndexChangeEvent): void =>
+        listener(payload)
+      ipcRenderer.on(IpcChannels.indexChanged, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.indexChanged, wrapped)
+    }
+  },
+
+  view: {
+    read: (path: string): Promise<ViewDefinition> =>
+      ipcRenderer.invoke(IpcChannels.viewRead, path),
+    write: (path: string, def: ViewDefinition): Promise<ViewDefinition> =>
+      ipcRenderer.invoke(IpcChannels.viewWrite, path, def),
+    create: (args: { parentDir: string; name: string; kind: ViewKind }): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.viewCreate, args)
+  },
+
+  settings: {
+    read: (): Promise<AppSettings> => ipcRenderer.invoke(IpcChannels.settingsRead),
+    write: (next: AppSettings): Promise<AppSettings> =>
+      ipcRenderer.invoke(IpcChannels.settingsWrite, next)
+  }
+}
+
+if (process.contextIsolated) {
+  try {
+    contextBridge.exposeInMainWorld('electron', electronAPI)
+    contextBridge.exposeInMainWorld('api', api)
+  } catch (error) {
+    console.error(error)
+  }
+} else {
+  // @ts-ignore (define in dts)
+  window.electron = electronAPI
+  // @ts-ignore (define in dts)
+  window.api = api
+}

@@ -1,0 +1,289 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Eye, Pencil, Columns2 } from 'lucide-react'
+import { MarkdownEditor } from '../Editor/MarkdownEditor'
+import { MarkdownPreview } from '../MarkdownView/MarkdownPreview'
+import { PropertiesPanel } from '../Properties/PropertiesPanel'
+
+type Mode = 'preview' | 'source' | 'split'
+
+interface Props {
+  filePath: string
+  docDir: string
+  workspaceRoot: string
+  onNavigate(absPath: string): void
+  /** Increments when chokidar reports the tree changed; DocumentPane uses it
+   *  to decide whether to re-read the file from disk. */
+  externalChangeToken: number
+}
+
+export function DocumentPane({
+  filePath,
+  docDir,
+  workspaceRoot,
+  onNavigate,
+  externalChangeToken
+}: Props): ReactNode {
+  const [mode, setMode] = useState<Mode>('preview')
+  const [body, setBody] = useState<string>('')
+  const [diskBody, setDiskBody] = useState<string>('')
+  const [frontmatter, setFrontmatter] = useState<Record<string, unknown>>({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [conflict, setConflict] = useState<{ newDiskBody: string } | null>(null)
+  // Stable key for CodeMirror — bumped on reload to force a re-init.
+  const [resetKey, setResetKey] = useState(0)
+
+  const dirty = body !== diskBody
+
+  // Load the file (or reload after external change).
+  const reload = useCallback(
+    async (path: string): Promise<void> => {
+      setLoading(true)
+      setError(null)
+      setConflict(null)
+      try {
+        const file = await window.api.file.read(path)
+        if (file.kind !== 'markdown') {
+          setError('Not a markdown file')
+          setLoading(false)
+          return
+        }
+        setBody(file.body)
+        setDiskBody(file.body)
+        setFrontmatter(file.frontmatter)
+        setResetKey((k) => k + 1)
+        setLoading(false)
+      } catch (err) {
+        setError((err as Error).message)
+        setLoading(false)
+      }
+    },
+    []
+  )
+
+  // Load on mount / when filePath changes.
+  useEffect(() => {
+    void reload(filePath)
+  }, [filePath, reload])
+
+  // React to filesystem changes from the watcher.
+  const lastSeenToken = useRef(externalChangeToken)
+  useEffect(() => {
+    if (externalChangeToken === lastSeenToken.current) return
+    lastSeenToken.current = externalChangeToken
+    ;(async () => {
+      try {
+        const file = await window.api.file.read(filePath)
+        if (file.kind !== 'markdown') return
+        if (file.body === diskBody) {
+          // Body is the same, but frontmatter may have changed (our own writes echoing back too).
+          setFrontmatter(file.frontmatter)
+          return
+        }
+        if (dirty) setConflict({ newDiskBody: file.body })
+        else {
+          setBody(file.body)
+          setDiskBody(file.body)
+          setFrontmatter(file.frontmatter)
+          setResetKey((k) => k + 1)
+        }
+      } catch {
+        // File may have been deleted — ignore; App will re-select.
+      }
+    })()
+  }, [externalChangeToken, filePath, diskBody, dirty])
+
+  const save = useCallback(async (): Promise<void> => {
+    if (!dirty || saving) return
+    setSaving(true)
+    try {
+      const result = await window.api.file.writeBody(filePath, body)
+      setDiskBody(body)
+      setFrontmatter(result.frontmatter)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }, [dirty, saving, filePath, body])
+
+  const saveFrontmatter = useCallback(
+    async (next: Record<string, unknown>): Promise<void> => {
+      setFrontmatter(next) // optimistic
+      try {
+        const result = await window.api.file.writeFrontmatter(filePath, next)
+        setFrontmatter(result.frontmatter)
+      } catch (err) {
+        setError((err as Error).message)
+      }
+    },
+    [filePath]
+  )
+
+  const resolveConflict = (keep: 'mine' | 'disk'): void => {
+    if (!conflict) return
+    if (keep === 'disk') {
+      setBody(conflict.newDiskBody)
+      setDiskBody(conflict.newDiskBody)
+      setResetKey((k) => k + 1)
+    } else {
+      setDiskBody(conflict.newDiskBody) // accept disk as "the base", keep local body
+    }
+    setConflict(null)
+  }
+
+  if (loading) {
+    return <div className="p-8 text-sm text-[var(--c-text-soft)]">Loading…</div>
+  }
+  if (error) {
+    return (
+      <div className="p-8 text-sm text-[var(--c-danger)]">
+        <div className="font-medium">Failed to load</div>
+        <div className="mt-1 opacity-80">{error}</div>
+      </div>
+    )
+  }
+
+  const title = typeof frontmatter.title === 'string' ? frontmatter.title : ''
+  const updateTitle = (next: string): void => {
+    const fm = { ...frontmatter, title: next }
+    void saveFrontmatter(fm)
+  }
+
+  return (
+    <div className="flex h-full w-full flex-col bg-[var(--c-bg)]">
+      {/* Minimal top chrome */}
+      <div className="flex items-center justify-between px-4 py-1.5 text-[12px] text-[var(--c-text-soft)]">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{filePath}</span>
+          {dirty && <span className="text-[var(--c-accent)]" title="Unsaved">●</span>}
+          {saving && <span className="text-[var(--c-text-soft)]">saving…</span>}
+        </div>
+        <div className="flex items-center gap-2">
+          <SegmentedMode mode={mode} onChange={setMode} />
+        </div>
+      </div>
+
+      {conflict && (
+        <div className="flex items-center justify-between border-y border-[var(--c-border)] bg-[var(--c-bg-muted)] px-4 py-2 text-[12.5px] text-[var(--c-text)]">
+          <span>File changed on disk while you had unsaved edits.</span>
+          <div className="flex gap-2">
+            <button
+              onClick={() => resolveConflict('disk')}
+              className="rounded border border-[var(--c-border-strong)] px-2 py-0.5 hover:bg-[var(--c-bg-hover)]"
+            >
+              Reload from disk
+            </button>
+            <button
+              onClick={() => resolveConflict('mine')}
+              className="rounded border border-[var(--c-border-strong)] px-2 py-0.5 hover:bg-[var(--c-bg-hover)]"
+            >
+              Keep my changes
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-1 overflow-hidden">
+        {mode !== 'source' && (
+          <div
+            className={`flex flex-col overflow-auto ${mode === 'split' ? 'flex-1 border-r border-[var(--c-border)]' : 'flex-1'}`}
+          >
+            <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
+              <TitleInput value={title} onChange={updateTitle} />
+              <div className="mt-10">
+                <PropertiesPanel
+                  frontmatter={frontmatter}
+                  onChange={(next) => void saveFrontmatter(next)}
+                />
+              </div>
+            </div>
+            <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
+              <MarkdownPreview
+                body={body}
+                docDir={docDir}
+                workspaceRoot={workspaceRoot}
+                onNavigate={onNavigate}
+              />
+            </div>
+          </div>
+        )}
+        {mode !== 'preview' && (
+          <div className="flex flex-1 flex-col">
+            <MarkdownEditor
+              initialBody={body}
+              resetKey={`${filePath}:${resetKey}`}
+              onChange={setBody}
+              onBlur={() => void save()}
+              onSaveHotkey={() => void save()}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function TitleInput({
+  value,
+  onChange
+}: {
+  value: string
+  onChange(next: string): void
+}): ReactNode {
+  const [local, setLocal] = useState(value)
+  useEffect(() => {
+    setLocal(value)
+  }, [value])
+  return (
+    <input
+      value={local}
+      placeholder="Untitled"
+      onChange={(e) => setLocal(e.target.value)}
+      onBlur={() => {
+        const trimmed = local.trim()
+        if (trimmed !== value) onChange(trimmed)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          ;(e.target as HTMLInputElement).blur()
+        }
+      }}
+      className="w-full border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.15] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
+    />
+  )
+}
+
+function SegmentedMode({
+  mode,
+  onChange
+}: {
+  mode: Mode
+  onChange(m: Mode): void
+}): ReactNode {
+  const items: { id: Mode; label: string; icon: ReactNode }[] = [
+    { id: 'preview', label: 'Preview', icon: <Eye size={12} /> },
+    { id: 'split', label: 'Split', icon: <Columns2 size={12} /> },
+    { id: 'source', label: 'Source', icon: <Pencil size={12} /> }
+  ]
+  return (
+    <div className="flex items-center gap-[2px] rounded-md bg-[var(--c-bg-muted)] p-[2px]">
+      {items.map((it) => (
+        <button
+          key={it.id}
+          onClick={() => onChange(it.id)}
+          className={`inline-flex items-center gap-1 rounded px-2 py-[3px] text-[12px] transition-colors ${
+            mode === it.id
+              ? 'bg-[var(--c-surface)] text-[var(--c-text)] shadow-sm'
+              : 'text-[var(--c-text-muted)] hover:text-[var(--c-text)]'
+          }`}
+        >
+          {it.icon}
+          {it.label}
+        </button>
+      ))}
+    </div>
+  )
+}
