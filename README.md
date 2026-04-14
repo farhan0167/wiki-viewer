@@ -1,4 +1,4 @@
-# wiki-viewwiki-view
+# wiki-view
 
 An Electron application with React and TypeScript
 
