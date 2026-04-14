@@ -93,6 +93,25 @@
   accent-color: var(--c-accent);
   margin-right: 0.35em;
   transform: translateY(1px);
+  width: 1em;
+  height: 1em;
+}
+
+/* Task list items: hide bullet, align checkbox with text (Notion-style). */
+.markdown-body ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.25em;
+}
+.markdown-body li.task-list-item {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+}
+.markdown-body li.task-list-item > input[type='checkbox'] {
+  margin: 0;
+  transform: translateY(0.15em);
+  flex-shrink: 0;
 }
 
 /* ─── Links ─── */

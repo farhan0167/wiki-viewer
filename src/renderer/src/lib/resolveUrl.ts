@@ -76,7 +76,12 @@ export function resolveUrl(
 
 /** POSIX path join that collapses `.` and `..` segments. Does not normalise Windows separators. */
 function posixJoin(base: string, rel: string): string {
-  const normalizedBase = base.replace(/\\/g, '/').replace(/\/+$/, '')
+  const baseFwd = base.replace(/\\/g, '/')
+  // Preserve UNC (`//host/share/...`) prefixes — collapsing to a single slash breaks
+  // path equality against the tree/index on Windows viewing WSL or network shares.
+  const isUnc = /^\/\//.test(baseFwd)
+  const prefix = isUnc ? '//' : baseFwd.startsWith('/') ? '/' : ''
+  const normalizedBase = baseFwd.replace(/\/+$/, '')
   const parts = (normalizedBase + '/' + rel.replace(/\\/g, '/')).split('/')
   const stack: string[] = []
   for (const part of parts) {
@@ -84,6 +89,5 @@ function posixJoin(base: string, rel: string): string {
     if (part === '..') stack.pop()
     else stack.push(part)
   }
-  // Preserve leading slash for absolute paths
-  return (base.startsWith('/') ? '/' : '') + stack.join('/')
+  return prefix + stack.join('/')
 }

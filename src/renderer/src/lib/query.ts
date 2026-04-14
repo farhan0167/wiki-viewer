@@ -97,18 +97,46 @@ function cmp(a: IndexedDocument, b: IndexedDocument, sort: ViewSort): number {
   return sort.direction === 'desc' ? -result : result
 }
 
-export function runQuery(
-  docs: IndexedDocument[],
-  def: ViewDefinition
-): IndexedDocument[] {
-  let rows = docs.slice()
+export interface QueryOptions {
+  /**
+   * Workspace-relative POSIX path of the directory the view is anchored to.
+   * For databases, this is the database directory. For embedded views, the
+   * host markdown file's directory. Empty/undefined = whole workspace.
+   */
+  scopeRoot?: string
+}
 
-  // Scope: folder prefix
-  const scopeFolder = def.scope?.folder?.replace(/^\/+|\/+$/g, '') ?? ''
-  if (scopeFolder) {
-    rows = rows.filter((d) => d.relPath === scopeFolder || d.relPath.startsWith(scopeFolder + '/'))
+function normalizeScopeRoot(scopeRoot: string | undefined): string {
+  if (!scopeRoot) return ''
+  return scopeRoot.replace(/^\/+|\/+$/g, '')
+}
+
+/** Apply scope (directory + recursive flag + tags) to filter the candidate docs. */
+export function applyScope(
+  docs: IndexedDocument[],
+  def: ViewDefinition,
+  opts: QueryOptions = {}
+): IndexedDocument[] {
+  const scopeRoot = normalizeScopeRoot(opts.scopeRoot)
+  const recursive = def.scope?.recursive ?? true
+  let rows = docs
+
+  if (scopeRoot) {
+    const prefix = scopeRoot + '/'
+    rows = rows.filter((d) => {
+      if (!d.relPath.startsWith(prefix) && d.relPath !== scopeRoot) return false
+      if (!recursive) {
+        // Only direct children of scopeRoot: one more segment after the prefix.
+        const rest = d.relPath.slice(prefix.length)
+        return rest.length > 0 && !rest.includes('/')
+      }
+      return true
+    })
+  } else if (!recursive) {
+    // Whole workspace, shallow: top-level files only (no '/').
+    rows = rows.filter((d) => !d.relPath.includes('/'))
   }
-  // Scope: required tags
+
   const requiredTags = def.scope?.tags ?? []
   if (requiredTags.length > 0) {
     rows = rows.filter((d) => {
@@ -116,6 +144,16 @@ export function runQuery(
       return requiredTags.every((t) => tags.includes(t))
     })
   }
+
+  return rows
+}
+
+export function runQuery(
+  docs: IndexedDocument[],
+  def: ViewDefinition,
+  opts: QueryOptions = {}
+): IndexedDocument[] {
+  let rows = applyScope(docs, def, opts)
 
   // Filters
   for (const f of def.filters ?? []) {
@@ -125,7 +163,7 @@ export function runQuery(
   // Sort
   const sorts = def.sort ?? []
   if (sorts.length > 0) {
-    rows.sort((a, b) => {
+    rows = rows.slice().sort((a, b) => {
       for (const s of sorts) {
         const c = cmp(a, b, s)
         if (c !== 0) return c
@@ -133,8 +171,7 @@ export function runQuery(
       return 0
     })
   } else {
-    // Default: updated desc, fallback name asc
-    rows.sort((a, b) => {
+    rows = rows.slice().sort((a, b) => {
       const ua = asString(a.frontmatter.updated)
       const ub = asString(b.frontmatter.updated)
       if (ua !== ub) return ub.localeCompare(ua)

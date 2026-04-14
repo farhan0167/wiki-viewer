@@ -11,14 +11,19 @@ import { GalleryView } from './GalleryView'
 interface Props {
   def: ViewDefinition
   workspaceRoot: string
+  /** Workspace-relative POSIX path of the scope directory. Undefined = whole workspace. */
+  scopeRoot?: string
   onOpen(doc: IndexedDocument): void
 }
 
-export function ViewRenderer({ def, workspaceRoot, onOpen }: Props): ReactNode {
+export function ViewRenderer({ def, workspaceRoot, scopeRoot, onOpen }: Props): ReactNode {
   const documents = useIndexStore((s) => s.documents)
   const schema = useSchemaStore((s) => s.schema)
   const props = useMemo(() => effectiveProperties(schema), [schema])
-  const rows = useMemo(() => runQuery(documents, def), [documents, def])
+  const rows = useMemo(
+    () => runQuery(documents, def, { scopeRoot }),
+    [documents, def, scopeRoot]
+  )
 
   if (def.kind === 'board') return <BoardView def={def} rows={rows} props={props} onOpen={onOpen} />
   if (def.kind === 'list') return <ListView def={def} rows={rows} props={props} onOpen={onOpen} />

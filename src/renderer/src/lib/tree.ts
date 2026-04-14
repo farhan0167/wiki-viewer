@@ -6,7 +6,7 @@ export function findEntryByPath(root: FolderEntry, path: string): Entry | null {
   while (stack.length) {
     const e = stack.pop()!
     if (e.path === path) return e
-    if (e.kind === 'folder' || e.kind === 'bundle') stack.push(...e.children)
+    if (e.kind === 'folder' || e.kind === 'bundle' || e.kind === 'database') stack.push(...e.children)
   }
   return null
 }
@@ -24,7 +24,7 @@ export function findDocumentByFilePath(
   while (stack.length) {
     const e = stack.pop()!
     if (e.kind === 'bundle' && e.indexPath === filePath) return e
-    if (e.kind === 'folder' || e.kind === 'bundle') stack.push(...e.children)
+    if (e.kind === 'folder' || e.kind === 'bundle' || e.kind === 'database') stack.push(...e.children)
   }
   return null
 }

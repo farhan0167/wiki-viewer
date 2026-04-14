@@ -1,39 +1,37 @@
 import { promises as fs } from 'fs'
-import { existsSync } from 'fs'
-import { basename, extname, join, relative, resolve, sep } from 'path'
+import { basename, extname, join, relative, resolve } from 'path'
 import { app } from 'electron'
-import type {
-  AssetEntry,
-  BundleEntry,
-  DatabaseEntry,
-  DocumentEntry,
-  Entry,
-  FolderEntry
+import matter from 'gray-matter'
+import {
+  getWikiviewRole,
+  BUNDLE_INDEX_ROLE,
+  type AssetEntry,
+  type BundleEntry,
+  type DatabaseEntry,
+  type DocumentEntry,
+  type Entry,
+  type FolderEntry
 } from '@shared/types'
-import { isViewFile, peekViewKind } from './views'
+import { toPosix } from '@shared/path'
+import { isViewFile, peekViewKind, VIEW_FILE_NAME } from './views'
 
 /** Directories we never descend into. */
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.wikiview', '.DS_Store'])
 
-/** True if the name is a dotfile/dotdir (hidden). */
 function isHidden(name: string): boolean {
   return name.startsWith('.')
-}
-
-function toPosix(p: string): string {
-  return p.split(sep).join('/')
 }
 
 function displayNameForDocument(fileName: string): string {
   return fileName.endsWith('.md') ? fileName.slice(0, -3) : fileName
 }
 
-/** Sort: folders, then bundles, then documents, then databases, then assets. */
+/** Sort: folders, then databases, then bundles, then documents, then assets. */
 const KIND_ORDER: Record<Entry['kind'], number> = {
   folder: 0,
-  bundle: 1,
-  document: 2,
-  database: 3,
+  database: 1,
+  bundle: 2,
+  document: 3,
   asset: 4
 }
 
@@ -43,7 +41,27 @@ function compareEntries(a: Entry, b: Entry): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 }
 
-/** Walk `dir` and build Entry children. `root` is the workspace root (for relPath). */
+/** Read just the frontmatter of a markdown file; returns {} on any failure. */
+async function readFrontmatterFast(absPath: string): Promise<Record<string, unknown>> {
+  try {
+    const raw = await fs.readFile(absPath, 'utf8')
+    const parsed = matter(raw)
+    return (parsed.data ?? {}) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Walk `dir` and build Entry children.
+ *
+ * For each directory we decide its kind by inspecting what's inside:
+ *   - contains a `.wvdb.json` → database
+ *   - has a direct-child `.md` with `wikiview.role: index` → bundle
+ *   - otherwise plain folder
+ *
+ * Database wins if both markers are present.
+ */
 async function walkChildren(dir: string, root: string): Promise<Entry[]> {
   let dirents: import('fs').Dirent[]
   try {
@@ -59,36 +77,12 @@ async function walkChildren(dir: string, root: string): Promise<Entry[]> {
     if (isHidden(name)) continue
     if (IGNORED_DIRS.has(name)) continue
 
-    const absPath = join(dir, name)
+    const absPath = toPosix(join(dir, name))
     const relPath = toPosix(relative(root, absPath))
 
     if (dirent.isDirectory()) {
-      const indexPath = join(absPath, 'index.md')
-      const isBundle = existsSync(indexPath)
-      const children = await walkChildren(absPath, root)
-
-      if (isBundle) {
-        // Strip the index.md entry from children — it's represented by the bundle node itself.
-        const filtered = children.filter((c) => c.path !== indexPath)
-        const bundle: BundleEntry = {
-          kind: 'bundle',
-          path: absPath,
-          relPath,
-          name,
-          indexPath,
-          children: filtered.sort(compareEntries)
-        }
-        out.push(bundle)
-      } else {
-        const folder: FolderEntry = {
-          kind: 'folder',
-          path: absPath,
-          relPath,
-          name,
-          children: children.sort(compareEntries)
-        }
-        out.push(folder)
-      }
+      const child = await classifyDirectory(absPath, relPath, name, root)
+      out.push(child)
     } else if (dirent.isFile()) {
       if (name.toLowerCase().endsWith('.md')) {
         const doc: DocumentEntry = {
@@ -99,16 +93,9 @@ async function walkChildren(dir: string, root: string): Promise<Entry[]> {
         }
         out.push(doc)
       } else if (isViewFile(name)) {
-        const viewKind = await peekViewKind(absPath)
-        const displayName = name.replace(/\.wvdb\.json$/i, '')
-        const db: DatabaseEntry = {
-          kind: 'database',
-          path: absPath,
-          relPath,
-          name: displayName,
-          viewKind
-        }
-        out.push(db)
+        // `.wvdb.json` files are markers for their parent directory — not their own entry.
+        // They will have been consumed by the classifyDirectory call for this dir's parent.
+        continue
       } else {
         const asset: AssetEntry = {
           kind: 'asset',
@@ -125,8 +112,90 @@ async function walkChildren(dir: string, root: string): Promise<Entry[]> {
   return out.sort(compareEntries)
 }
 
+/** Classify a directory as folder/bundle/database and build its Entry. */
+async function classifyDirectory(
+  absPath: string,
+  relPath: string,
+  name: string,
+  root: string
+): Promise<Entry> {
+  // List direct children once so we can both look for markers and build the subtree.
+  let entries: import('fs').Dirent[]
+  try {
+    entries = await fs.readdir(absPath, { withFileTypes: true })
+  } catch {
+    return {
+      kind: 'folder',
+      path: absPath,
+      relPath,
+      name,
+      children: []
+    }
+  }
+
+  // Database marker: a `.wvdb.json` directly in this directory.
+  const viewFileDirent = entries.find((d) => d.isFile() && isViewFile(d.name))
+  const viewPath = viewFileDirent ? toPosix(join(absPath, viewFileDirent.name)) : null
+
+  // Bundle marker: any direct-child `.md` with `wikiview.role: index` in frontmatter.
+  // (Only checked if the directory isn't already a database — database wins.)
+  let bundleIndexPath: string | null = null
+  if (!viewPath) {
+    const mdChildren = entries
+      .filter((d) => d.isFile() && d.name.toLowerCase().endsWith('.md'))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    for (const child of mdChildren) {
+      const childPath = toPosix(join(absPath, child.name))
+      const fm = await readFrontmatterFast(childPath)
+      if (getWikiviewRole(fm) === BUNDLE_INDEX_ROLE) {
+        bundleIndexPath = childPath
+        break
+      }
+    }
+  }
+
+  const children = await walkChildren(absPath, root)
+
+  if (viewPath) {
+    const viewKind = await peekViewKind(viewPath)
+    const db: DatabaseEntry = {
+      kind: 'database',
+      path: absPath,
+      relPath,
+      name,
+      viewPath,
+      viewKind,
+      children
+    }
+    return db
+  }
+
+  if (bundleIndexPath) {
+    // Strip the index doc from children — it's represented by the bundle node itself.
+    const filtered = children.filter((c) => c.path !== bundleIndexPath)
+    const bundle: BundleEntry = {
+      kind: 'bundle',
+      path: absPath,
+      relPath,
+      name,
+      indexPath: bundleIndexPath,
+      children: filtered
+    }
+    return bundle
+  }
+
+  const folder: FolderEntry = {
+    kind: 'folder',
+    path: absPath,
+    relPath,
+    name,
+    children
+  }
+  return folder
+}
+
 export async function buildTree(root: string): Promise<FolderEntry> {
-  const absRoot = resolve(root)
+  const absRoot = toPosix(resolve(root))
   const children = await walkChildren(absRoot, absRoot)
   return {
     kind: 'folder',
@@ -137,14 +206,15 @@ export async function buildTree(root: string): Promise<FolderEntry> {
   }
 }
 
+export { VIEW_FILE_NAME }
+
 // ───────────────────────── Path safety ─────────────────────────
 
-/** Throws if `target` is not inside `root` (after resolving). */
 export function assertInsideRoot(root: string, target: string): void {
-  const absRoot = resolve(root)
-  const absTarget = resolve(target)
+  const absRoot = toPosix(resolve(root))
+  const absTarget = toPosix(resolve(target))
   const rel = relative(absRoot, absTarget)
-  if (rel.startsWith('..') || resolve(absRoot, rel) !== absTarget) {
+  if (rel.startsWith('..') || toPosix(resolve(absRoot, rel)) !== absTarget) {
     throw new Error(`Path ${target} is outside workspace ${root}`)
   }
 }

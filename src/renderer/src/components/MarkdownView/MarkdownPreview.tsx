@@ -99,6 +99,17 @@ export function MarkdownPreview({
 
   const currentDocPath = useMemo(() => docDir + '/_.md', [docDir])
 
+  // Workspace-relative POSIX path of the host document's directory.
+  // Used as the implicit scope root for embedded views (```wikiview-view).
+  const docRelDir = useMemo(() => {
+    const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '')
+    const d = norm(docDir)
+    const r = norm(workspaceRoot)
+    if (d === r) return ''
+    if (d.startsWith(r + '/')) return d.slice(r.length + 1)
+    return ''
+  }, [docDir, workspaceRoot])
+
   useEffect(() => {
     let cancelled = false
     setError(null)
@@ -184,6 +195,7 @@ export function MarkdownPreview({
               <ViewRenderer
                 def={entry.def}
                 workspaceRoot={workspaceRoot}
+                scopeRoot={docRelDir}
                 onOpen={(d) => onNavigate(d.path)}
               />
             </div>

@@ -13,15 +13,44 @@ import {
   type Workspace
 } from '@shared/types'
 import { buildTree, readUserConfig, writeUserConfig } from './workspace'
+import { toPosix } from '@shared/path'
 import { refreshNow, unwatchAll, unwatchWorkspace, watchWorkspace } from './watcher'
-import { createEntry, deleteEntry, renameEntry, revealInFileManager } from './entries'
+import {
+  convertToBundle,
+  convertToDatabase,
+  createEntry,
+  createRow,
+  deleteEntry,
+  renameEntry,
+  revealInFileManager,
+  unwrapBundle,
+  unwrapDatabase
+} from './entries'
 import { readFile, readText, writeBody, writeFrontmatter } from './files'
 import { readSchema, writeSchema } from './schema'
 import { handleProtocol, registerSchemesAsPrivileged } from './protocol'
 import type { AppSettings, Schema, ViewDefinition, ViewKind } from '@shared/types'
 import { assertInsideRoot } from './workspace'
-import { buildIndex, clearIndex, getSnapshot } from './indexer'
-import { createView, readView, writeView } from './views'
+import { buildIndex, clearIndex, getLinkSnapshot, getSnapshot } from './indexer'
+import type { DocumentLinks } from '@shared/types'
+
+function invertForBroadcast(
+  outgoing: DocumentLinks[]
+): Array<{ target: string; sources: string[] }> {
+  const incoming = new Map<string, string[]>()
+  for (const doc of outgoing) {
+    for (const link of doc.outgoing) {
+      let arr = incoming.get(link.target)
+      if (!arr) {
+        arr = []
+        incoming.set(link.target, arr)
+      }
+      arr.push(doc.path)
+    }
+  }
+  return [...incoming].map(([target, sources]) => ({ target, sources }))
+}
+import { readView, writeView } from './views'
 import { readSettings, writeSettings } from './settings'
 
 registerSchemesAsPrivileged()
@@ -83,16 +112,17 @@ async function openWorkspaceAt(root: string): Promise<Workspace> {
   if (!stat.isDirectory()) {
     throw new Error(`Not a directory: ${root}`)
   }
-  if (activeRoot && activeRoot !== root) {
+  const normRoot = toPosix(root)
+  if (activeRoot && activeRoot !== normRoot) {
     await unwatchWorkspace(activeRoot)
     clearIndex(activeRoot)
   }
-  activeRoot = root
-  const tree = await buildTree(root)
-  await buildIndex(root)
-  if (mainWindow) watchWorkspace(root, mainWindow)
-  await writeUserConfig({ lastWorkspace: root })
-  return { root, tree }
+  activeRoot = normRoot
+  const tree = await buildTree(normRoot)
+  await buildIndex(normRoot)
+  if (mainWindow) watchWorkspace(normRoot, mainWindow)
+  await writeUserConfig({ lastWorkspace: normRoot })
+  return { root: normRoot, tree }
 }
 
 function registerIpc(): void {
@@ -132,7 +162,25 @@ function registerIpc(): void {
 
   ipcMain.handle(IpcChannels.workspaceRefresh, async (_event, root: string) => {
     if (activeRoot !== root) throw new Error('Workspace is not active')
-    return buildTree(root)
+    // Rebuild the frontmatter index alongside the tree, and broadcast both so
+    // any open DatabasePane/Outline/etc. picks up the latest state.
+    await buildIndex(root)
+    const tree = await buildTree(root)
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IpcChannels.workspaceChanged, { root, tree })
+      mainWindow.webContents.send(IpcChannels.indexChanged, {
+        root,
+        documents: getSnapshot(root).documents
+      })
+      const linkSnap = getLinkSnapshot(root)
+      mainWindow.webContents.send(IpcChannels.linksChanged, {
+        root,
+        updated: linkSnap.outgoing,
+        removed: [],
+        incoming: invertForBroadcast(linkSnap.outgoing)
+      })
+    }
+    return tree
   })
 
   ipcMain.handle(IpcChannels.workspaceWatch, async (_event, root: string) => {
@@ -220,6 +268,11 @@ function registerIpc(): void {
     return getSnapshot(activeRoot)
   })
 
+  ipcMain.handle(IpcChannels.linksSnapshot, async () => {
+    if (!activeRoot) throw new Error('No active workspace')
+    return getLinkSnapshot(activeRoot)
+  })
+
   ipcMain.handle(IpcChannels.viewRead, async (_event, path: string) => {
     if (!activeRoot) throw new Error('No active workspace')
     return readView(activeRoot, path)
@@ -231,10 +284,57 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(
-    IpcChannels.viewCreate,
-    async (_event, args: { parentDir: string; name: string; kind: ViewKind }) => {
+    IpcChannels.entryConvertToDatabase,
+    async (_event, args: { path: string; kind?: ViewKind }) => {
       if (!activeRoot) throw new Error('No active workspace')
-      return createView(activeRoot, args.parentDir, args.name, args.kind)
+      const result = await convertToDatabase(activeRoot, args)
+      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+      return result
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.entryConvertToBundle,
+    async (_event, args: { path: string; indexChildPath: string }) => {
+      if (!activeRoot) throw new Error('No active workspace')
+      const result = await convertToBundle(activeRoot, args)
+      await refreshNow(activeRoot, mainWindow, [
+        { path: args.indexChildPath, removed: false }
+      ])
+      return result
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.entryUnwrapDatabase,
+    async (_event, args: { path: string }) => {
+      if (!activeRoot) throw new Error('No active workspace')
+      const result = await unwrapDatabase(activeRoot, args)
+      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+      return result
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.entryUnwrapBundle,
+    async (_event, args: { path: string }) => {
+      if (!activeRoot) throw new Error('No active workspace')
+      const result = await unwrapBundle(activeRoot, args)
+      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+      return result
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.entryCreateRow,
+    async (
+      _event,
+      args: { databasePath: string; name: string; seed?: Record<string, unknown> }
+    ) => {
+      if (!activeRoot) throw new Error('No active workspace')
+      const result = await createRow(activeRoot, args)
+      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+      return result
     }
   )
 

@@ -26,9 +26,9 @@ export interface DocumentEntry extends EntryBase {
 
 export interface BundleEntry extends EntryBase {
   kind: 'bundle'
-  /** Absolute path to the bundle's index.md. */
+  /** Absolute path to the bundle's index document (the child with `wikiview.role: index`). */
   indexPath: string
-  /** Every file/subdirectory inside the bundle except index.md. */
+  /** Every file/subdirectory inside the bundle except the index doc. */
   children: Entry[]
 }
 
@@ -45,8 +45,12 @@ export interface AssetEntry extends EntryBase {
 
 export interface DatabaseEntry extends EntryBase {
   kind: 'database'
-  /** ViewKind baked into the file (read from the JSON). */
+  /** Absolute path to the `.wvdb.json` marker file inside this directory. */
+  viewPath: string
+  /** ViewKind derived from the marker file. */
   viewKind: ViewKind
+  /** Markdown children, same rules as a folder. */
+  children: Entry[]
 }
 
 export type Entry =
@@ -159,14 +163,27 @@ export interface IndexedDocument {
   path: string
   /** Workspace-relative POSIX path. */
   relPath: string
-  /** Display name (filename minus .md; bundle name if index.md). */
+  /** Display name (filename minus .md; parent directory name if bundle index). */
   name: string
-  /** True if this is a bundle's index.md (path is .../<bundle>/index.md). */
+  /** True if this doc carries `wikiview.role: index` frontmatter. */
   isBundleIndex: boolean
   /** Raw frontmatter as parsed YAML. */
   frontmatter: Record<string, unknown>
   /** File mtime in ms. */
   mtimeMs: number
+}
+
+/** Bundle role marker; set on the chosen child document's frontmatter. */
+export const BUNDLE_INDEX_ROLE = 'index' as const
+
+/** Inspect a frontmatter blob for the nested `wikiview.role` marker. */
+export function getWikiviewRole(fm: Record<string, unknown> | undefined): string | undefined {
+  const wv = fm?.wikiview
+  if (wv && typeof wv === 'object' && !Array.isArray(wv)) {
+    const role = (wv as Record<string, unknown>).role
+    if (typeof role === 'string') return role
+  }
+  return undefined
 }
 
 export interface IndexSnapshot {
@@ -177,6 +194,48 @@ export interface IndexSnapshot {
 export interface IndexChangeEvent {
   root: string
   documents: IndexedDocument[]
+}
+
+// ───────────────────────── Link index ─────────────────────────
+
+/** One outgoing link from a markdown document to another markdown document. */
+export interface LinkRef {
+  /** Absolute path of the target `.md` file (post URL decode + path resolution). */
+  target: string
+  /** Original href as it appeared in the source, preserved for rename rewrites. */
+  rawHref: string
+  /** `#fragment` portion of the original href, if any. */
+  fragment?: string
+}
+
+export interface BrokenLink {
+  rawHref: string
+  /** Absolute path we tried to resolve to, for diagnostics. */
+  resolvedAttempt: string
+}
+
+/** Link state for one source document. Maps alongside IndexedDocument, keyed by abs path. */
+export interface DocumentLinks {
+  /** Source doc absolute path. */
+  path: string
+  outgoing: LinkRef[]
+  broken: BrokenLink[]
+}
+
+export interface LinkSnapshot {
+  root: string
+  /** Full outgoing table. Consumers invert for incoming on demand, or use server-side helpers. */
+  outgoing: DocumentLinks[]
+}
+
+export interface LinkChangeEvent {
+  root: string
+  /** Sources touched since the last event. Renderer patches its local cache. */
+  updated: DocumentLinks[]
+  /** Source paths that were removed. */
+  removed: string[]
+  /** Full incoming map snapshot, recomputed on each change. Cheap to send; simplifies the renderer. */
+  incoming: Array<{ target: string; sources: string[] }>
 }
 
 // ───────────────────────── Database views (M8/M9) ─────────────────────────
@@ -209,8 +268,8 @@ export interface ViewSort {
 }
 
 export interface ViewScope {
-  /** Workspace-relative POSIX subpath. Empty string = whole workspace. */
-  folder?: string
+  /** If false, only direct-child markdown files are rows. Default true. */
+  recursive?: boolean
   /** Require all of these tags. */
   tags?: string[]
 }
@@ -269,6 +328,20 @@ export interface WikiViewApi {
     rename(args: RenameEntryArgs): Promise<{ path: string }>
     delete(args: DeleteEntryArgs): Promise<void>
     revealInFileManager(path: string): Promise<void>
+    /** Add a .wvdb.json to this directory (converts plain folder → database). */
+    convertToDatabase(args: { path: string; kind?: ViewKind }): Promise<{ path: string }>
+    /** Write `wikiview.role: index` to the chosen child's frontmatter (folder → bundle). */
+    convertToBundle(args: { path: string; indexChildPath: string }): Promise<{ path: string }>
+    /** Remove .wvdb.json from directory (database → plain folder). Children untouched. */
+    unwrapDatabase(args: { path: string }): Promise<{ path: string }>
+    /** Strip `wikiview.role` from the bundle's index doc (bundle → plain folder). */
+    unwrapBundle(args: { path: string }): Promise<{ path: string }>
+    /** Create a new markdown row inside a database, seeded with filter/groupBy values. */
+    createRow(args: {
+      databasePath: string
+      name: string
+      seed?: Record<string, unknown>
+    }): Promise<{ path: string }>
   }
 
   file: {
@@ -303,13 +376,18 @@ export interface WikiViewApi {
     onChange(listener: (event: IndexChangeEvent) => void): () => void
   }
 
+  links: {
+    /** Full link snapshot for the active workspace. */
+    snapshot(): Promise<LinkSnapshot>
+    /** Subscribe to link-index change events. Returns an unsubscribe fn. */
+    onChange(listener: (event: LinkChangeEvent) => void): () => void
+  }
+
   view: {
-    /** Read a standalone view definition (.wvdb.json) by absolute path. */
+    /** Read a view definition by absolute path to its `.wvdb.json` file. */
     read(path: string): Promise<ViewDefinition>
-    /** Write a standalone view definition (.wvdb.json) by absolute path. */
+    /** Write a view definition by absolute path to its `.wvdb.json` file. */
     write(path: string, def: ViewDefinition): Promise<ViewDefinition>
-    /** Create a new .wvdb.json file. */
-    create(args: { parentDir: string; name: string; kind: ViewKind }): Promise<{ path: string }>
   }
 
   settings: {
@@ -338,6 +416,11 @@ export const IpcChannels = {
   entryRename: 'wikiview:entry.rename',
   entryDelete: 'wikiview:entry.delete',
   entryReveal: 'wikiview:entry.reveal',
+  entryConvertToDatabase: 'wikiview:entry.convertToDatabase',
+  entryConvertToBundle: 'wikiview:entry.convertToBundle',
+  entryUnwrapDatabase: 'wikiview:entry.unwrapDatabase',
+  entryUnwrapBundle: 'wikiview:entry.unwrapBundle',
+  entryCreateRow: 'wikiview:entry.createRow',
 
   fileRead: 'wikiview:file.read',
   fileReadText: 'wikiview:file.readText',
@@ -354,9 +437,11 @@ export const IpcChannels = {
   indexSnapshot: 'wikiview:index.snapshot',
   indexChanged: 'wikiview:index.changed',
 
+  linksSnapshot: 'wikiview:links.snapshot',
+  linksChanged: 'wikiview:links.changed',
+
   viewRead: 'wikiview:view.read',
   viewWrite: 'wikiview:view.write',
-  viewCreate: 'wikiview:view.create',
 
   settingsRead: 'wikiview:settings.read',
   settingsWrite: 'wikiview:settings.write'

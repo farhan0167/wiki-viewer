@@ -2,6 +2,7 @@ import { unified, type Processor } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+export { parseMarkdown } from '@shared/markdown-parse'
 import remarkRehype from 'remark-rehype'
 import rehypeKatex from 'rehype-katex'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

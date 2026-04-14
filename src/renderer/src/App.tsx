@@ -4,6 +4,7 @@ import { dirname } from './lib/path'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSchemaStore } from './stores/schema'
 import { useIndexStore } from './stores/index'
+import { useLinksStore } from './stores/links'
 import { useSettingsStore, wireSystemThemeListener } from './stores/settings'
 import { Sidebar } from './components/Sidebar/Sidebar'
 import { DocumentPane } from './components/DocumentPane/DocumentPane'
@@ -23,6 +24,8 @@ function App(): React.JSX.Element {
   const loadSchema = useSchemaStore((s) => s.load)
   const loadIndex = useIndexStore((s) => s.load)
   const setIndex = useIndexStore((s) => s.setDocuments)
+  const loadLinks = useLinksStore((s) => s.load)
+  const applyLinks = useLinksStore((s) => s.apply)
   const loadSettings = useSettingsStore((s) => s.load)
   const themePref = useSettingsStore((s) => s.settings.theme)
 
@@ -52,7 +55,8 @@ function App(): React.JSX.Element {
     if (!workspace) return
     void loadSchema()
     void loadIndex()
-  }, [workspace, loadSchema, loadIndex])
+    void loadLinks()
+  }, [workspace, loadSchema, loadIndex, loadLinks])
 
   useEffect(() => {
     if (!workspace) return
@@ -67,11 +71,15 @@ function App(): React.JSX.Element {
         setIndex(event.root, event.documents)
       }
     })
+    const offLinks = window.api.links.onChange((event) => {
+      if (event.root === workspace.root) applyLinks(event)
+    })
     return () => {
       offTree()
       offIndex()
+      offLinks()
     }
-  }, [workspace, setTree, setIndex])
+  }, [workspace, setTree, setIndex, applyLinks])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -108,7 +116,7 @@ function App(): React.JSX.Element {
       return { kind: 'asset' as const, entry }
     }
     if (entry.kind === 'database') {
-      return { kind: 'database' as const, path: entry.path, name: entry.name }
+      return { kind: 'database' as const, dirPath: entry.path, name: entry.name }
     }
     return null
   }, [workspace, selectedPath])
@@ -148,7 +156,7 @@ function App(): React.JSX.Element {
                 <AssetPane entry={viewTarget.entry} />
               ) : viewTarget?.kind === 'database' ? (
                 <DatabasePane
-                  filePath={viewTarget.path}
+                  dirPath={viewTarget.dirPath}
                   name={viewTarget.name}
                   workspaceRoot={workspace.root}
                   onNavigate={navigateToPath}

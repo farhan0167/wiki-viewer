@@ -45,9 +45,13 @@ export function flattenTree(
   const walk = (entries: Entry[], depth: number): void => {
     for (const entry of entries) {
       const hasChildren =
-        (entry.kind === 'bundle' || entry.kind === 'folder') && entry.children.length > 0
+        (entry.kind === 'bundle' ||
+          entry.kind === 'folder' ||
+          entry.kind === 'database') && entry.children.length > 0
       const isOpen =
-        (entry.kind === 'bundle' || entry.kind === 'folder') && expanded.has(entry.path)
+        (entry.kind === 'bundle' ||
+          entry.kind === 'folder' ||
+          entry.kind === 'database') && expanded.has(entry.path)
       rows.push({
         type: 'entry',
         entry,
@@ -55,7 +59,10 @@ export function flattenTree(
         expanded: isOpen && hasChildren,
         expandable: hasChildren
       })
-      if (isOpen && (entry.kind === 'bundle' || entry.kind === 'folder')) {
+      if (
+        isOpen &&
+        (entry.kind === 'bundle' || entry.kind === 'folder' || entry.kind === 'database')
+      ) {
         injectCreateIfMatch(entry.path, depth + 1)
         walk(entry.children, depth + 1)
       }

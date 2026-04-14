@@ -1,8 +1,11 @@
 import { promises as fs } from 'fs'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import type { ViewDefinition, ViewKind } from '@shared/types'
+import type { ViewDefinition, ViewKind, ViewScope } from '@shared/types'
 import { assertInsideRoot } from './workspace'
+
+/** The canonical marker filename for a database directory. */
+export const VIEW_FILE_NAME = '.wvdb.json'
 
 const DEFAULT_TABLE: ViewDefinition = {
   kind: 'table',
@@ -35,6 +38,15 @@ export function defaultFor(kind: ViewKind): ViewDefinition {
   }
 }
 
+function normalizeScope(input: unknown): ViewScope | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const o = input as Partial<ViewScope>
+  const out: ViewScope = {}
+  if (typeof o.recursive === 'boolean') out.recursive = o.recursive
+  if (Array.isArray(o.tags)) out.tags = o.tags.filter((t): t is string => typeof t === 'string')
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 function normalize(input: unknown): ViewDefinition {
   const o = (input ?? {}) as Partial<ViewDefinition>
   const kind: ViewKind =
@@ -42,8 +54,10 @@ function normalize(input: unknown): ViewDefinition {
   return {
     kind,
     title: typeof o.title === 'string' ? o.title : undefined,
-    scope: o.scope,
-    properties: Array.isArray(o.properties) ? o.properties.filter((p) => typeof p === 'string') : undefined,
+    scope: normalizeScope(o.scope),
+    properties: Array.isArray(o.properties)
+      ? o.properties.filter((p): p is string => typeof p === 'string')
+      : undefined,
     filters: Array.isArray(o.filters) ? o.filters : undefined,
     sort: Array.isArray(o.sort) ? o.sort : undefined,
     groupBy: typeof o.groupBy === 'string' ? o.groupBy : undefined,
@@ -68,32 +82,28 @@ export async function writeView(
   return clean
 }
 
-export async function createView(
+/** Write a fresh `.wvdb.json` into `dir` with a default definition. */
+export async function writeDefaultViewInto(
   root: string,
-  parentDir: string,
-  name: string,
-  kind: ViewKind
-): Promise<{ path: string }> {
-  assertInsideRoot(root, parentDir)
-  if (!name || /[\\/]/.test(name) || name === '.' || name === '..') {
-    throw new Error('Invalid name')
-  }
-  const fileName = name.toLowerCase().endsWith('.wvdb.json') ? name : `${name}.wvdb.json`
-  const target = join(parentDir, fileName)
+  dir: string,
+  kind: ViewKind = 'table',
+  title?: string
+): Promise<string> {
+  assertInsideRoot(root, dir)
+  const target = join(dir, VIEW_FILE_NAME)
   assertInsideRoot(root, target)
-  if (existsSync(target)) throw new Error(`${fileName} already exists`)
-  await fs.mkdir(parentDir, { recursive: true })
+  if (existsSync(target)) throw new Error(`${VIEW_FILE_NAME} already exists in ${dir}`)
   const def = defaultFor(kind)
-  def.title = name.replace(/\.wvdb\.json$/i, '')
+  if (title) def.title = title
   await fs.writeFile(target, JSON.stringify(def, null, 2), 'utf8')
-  return { path: target }
+  return target
 }
 
 export function isViewFile(name: string): boolean {
-  return name.toLowerCase().endsWith('.wvdb.json')
+  return name.toLowerCase() === VIEW_FILE_NAME
 }
 
-/** Peek a .wvdb.json file for its ViewKind, returning 'table' on failure. */
+/** Peek a `.wvdb.json` file for its ViewKind, returning 'table' on failure. */
 export async function peekViewKind(path: string): Promise<ViewKind> {
   try {
     const raw = await fs.readFile(path, 'utf8')

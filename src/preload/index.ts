@@ -9,6 +9,8 @@ import {
   type FolderEntry,
   type IndexChangeEvent,
   type IndexSnapshot,
+  type LinkChangeEvent,
+  type LinkSnapshot,
   type OpenWorkspaceResult,
   type PingResult,
   type RenameEntryArgs,
@@ -49,7 +51,21 @@ const api: WikiViewApi = {
     delete: (args: DeleteEntryArgs): Promise<void> =>
       ipcRenderer.invoke(IpcChannels.entryDelete, args),
     revealInFileManager: (path: string): Promise<void> =>
-      ipcRenderer.invoke(IpcChannels.entryReveal, path)
+      ipcRenderer.invoke(IpcChannels.entryReveal, path),
+    convertToDatabase: (args: { path: string; kind?: ViewKind }): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryConvertToDatabase, args),
+    convertToBundle: (args: { path: string; indexChildPath: string }): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryConvertToBundle, args),
+    unwrapDatabase: (args: { path: string }): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryUnwrapDatabase, args),
+    unwrapBundle: (args: { path: string }): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryUnwrapBundle, args),
+    createRow: (args: {
+      databasePath: string
+      name: string
+      seed?: Record<string, unknown>
+    }): Promise<{ path: string }> =>
+      ipcRenderer.invoke(IpcChannels.entryCreateRow, args)
   },
 
   file: {
@@ -89,13 +105,21 @@ const api: WikiViewApi = {
     }
   },
 
+  links: {
+    snapshot: (): Promise<LinkSnapshot> => ipcRenderer.invoke(IpcChannels.linksSnapshot),
+    onChange: (listener: (event: LinkChangeEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: LinkChangeEvent): void =>
+        listener(payload)
+      ipcRenderer.on(IpcChannels.linksChanged, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.linksChanged, wrapped)
+    }
+  },
+
   view: {
     read: (path: string): Promise<ViewDefinition> =>
       ipcRenderer.invoke(IpcChannels.viewRead, path),
     write: (path: string, def: ViewDefinition): Promise<ViewDefinition> =>
-      ipcRenderer.invoke(IpcChannels.viewWrite, path, def),
-    create: (args: { parentDir: string; name: string; kind: ViewKind }): Promise<{ path: string }> =>
-      ipcRenderer.invoke(IpcChannels.viewCreate, args)
+      ipcRenderer.invoke(IpcChannels.viewWrite, path, def)
   },
 
   settings: {

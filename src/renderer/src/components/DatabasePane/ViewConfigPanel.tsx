@@ -71,18 +71,21 @@ export function ViewConfigPanel({ def, props, onChange }: Props): ReactNode {
     <div className="flex flex-col gap-4 rounded-md border border-[var(--c-border)] bg-[var(--c-bg-muted)] p-3 text-[12.5px]">
       {/* Scope */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-20 text-[var(--c-text-soft)]">Folder</span>
-        <input
-          value={def.scope?.folder ?? ''}
-          onChange={(e) =>
-            onChange({
-              ...def,
-              scope: { ...(def.scope ?? {}), folder: e.target.value || undefined }
-            })
-          }
-          placeholder="(whole workspace)"
-          className={sctl + ' w-72'}
-        />
+        <span className="w-20 text-[var(--c-text-soft)]">Scope</span>
+        <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--c-text-muted)]">
+          <input
+            type="checkbox"
+            checked={def.scope?.recursive ?? true}
+            onChange={(e) =>
+              onChange({
+                ...def,
+                scope: { ...(def.scope ?? {}), recursive: e.target.checked }
+              })
+            }
+            className="accent-[var(--c-accent)]"
+          />
+          Include nested folders
+        </label>
       </div>
 
       {/* Visible properties */}

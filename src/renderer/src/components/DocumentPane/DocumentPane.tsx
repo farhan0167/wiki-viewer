@@ -4,6 +4,7 @@ import { MarkdownEditor } from '../Editor/MarkdownEditor'
 import { MarkdownPreview } from '../MarkdownView/MarkdownPreview'
 import { PropertiesPanel } from '../Properties/PropertiesPanel'
 import { Outline } from './Outline'
+import { Backlinks, BrokenLinksStrip } from './Backlinks'
 
 type Mode = 'preview' | 'source' | 'split'
 
@@ -181,6 +182,8 @@ export function DocumentPane({
         </div>
       </div>
 
+      <BrokenLinksStrip filePath={filePath} />
+
       {conflict && (
         <div className="flex items-center justify-between border-y border-[var(--c-border)] bg-[var(--c-bg-muted)] px-4 py-2 text-[12.5px] text-[var(--c-text)]">
           <span>File changed on disk while you had unsaved edits.</span>
@@ -218,6 +221,7 @@ export function DocumentPane({
                     onChange={(next) => void saveFrontmatter(next)}
                   />
                 </div>
+                <Backlinks filePath={filePath} onNavigate={onNavigate} />
               </div>
               <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
                 <MarkdownPreview
@@ -287,7 +291,7 @@ function TitleInput({
           ;(e.target as HTMLTextAreaElement).blur()
         }
       }}
-      className="w-full resize-none overflow-hidden border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.15] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
+      className="w-full resize-none overflow-hidden border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.3] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
     />
   )
 }

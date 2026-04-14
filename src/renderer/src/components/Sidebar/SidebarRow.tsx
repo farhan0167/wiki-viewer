@@ -81,7 +81,7 @@ export function SidebarRow({
     <div
       onClick={onSelect}
       onContextMenu={onContextMenu}
-      className={`group flex h-[26px] cursor-pointer items-center gap-1 pr-2 text-[13.5px] leading-none transition-colors ${
+      className={`group flex h-[26px] cursor-pointer items-center gap-1 pr-2 text-[13.5px] leading-[1.4] transition-colors ${
         selected
           ? 'bg-[var(--c-bg-sel)] text-[var(--c-text)]'
           : 'text-[var(--c-text-muted)] hover:bg-[var(--c-bg-hover)]'

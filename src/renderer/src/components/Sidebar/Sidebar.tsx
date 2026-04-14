@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { dirname } from '@renderer/lib/path'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
@@ -7,6 +8,7 @@ import { flattenTree, type CreateRequest, type FlatRow } from './flatten'
 import { SidebarRow } from './SidebarRow'
 import { CreateRow } from './CreateRow'
 import { ContextMenu, type ContextMenuItem } from '../ContextMenu'
+import { BundleIndexPicker } from './BundleIndexPicker'
 
 const ROW_HEIGHT = 28
 
@@ -32,6 +34,8 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [renamingPath, setRenamingPath] = useState<string | null>(null)
   const [creating, setCreating] = useState<CreateRequest | null>(null)
+  const [bundlePickerFor, setBundlePickerFor] = useState<Entry | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
   const rows: FlatRow[] = useMemo(
     () => (workspace ? flattenTree(workspace.tree, expanded, creating) : []),
@@ -88,9 +92,12 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
   }
 
   const handleDelete = async (entry: Entry): Promise<void> => {
-    const label = entry.kind === 'bundle' ? 'bundle' : entry.kind
-    // Network (UNC) paths on Windows have no Recycle Bin; warn the user that we
-    // may fall back to a permanent delete.
+    const label =
+      entry.kind === 'bundle'
+        ? 'bundle'
+        : entry.kind === 'database'
+          ? 'database'
+          : entry.kind
     const isUnc = /^\\\\/.test(entry.path)
     const message = isUnc
       ? `Delete ${label} "${entry.name}"? Workspaces on network paths (\\\\…) have no Recycle Bin — this will permanently delete the file.`
@@ -109,6 +116,64 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
     }
   }
 
+  const handleConvertToDatabase = async (entry: Entry): Promise<void> => {
+    try {
+      await window.api.entry.convertToDatabase({ path: entry.path })
+      selectPath(entry.path)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const handleConvertToBundle = (entry: Entry): void => {
+    setBundlePickerFor(entry)
+  }
+
+  const handleBundlePickerPick = async (indexChildPath: string): Promise<void> => {
+    const target = bundlePickerFor
+    setBundlePickerFor(null)
+    if (!target) return
+    try {
+      await window.api.entry.convertToBundle({
+        path: target.path,
+        indexChildPath
+      })
+      selectPath(target.path)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const handleUnwrapDatabase = async (entry: Entry): Promise<void> => {
+    try {
+      await window.api.entry.unwrapDatabase({ path: entry.path })
+      selectPath(entry.path)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const handleRefresh = async (): Promise<void> => {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await window.api.workspace.refresh(workspace.root)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  const handleUnwrapBundle = async (entry: Entry): Promise<void> => {
+    try {
+      await window.api.entry.unwrapBundle({ path: entry.path })
+      selectPath(entry.path)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
   const buildMenuItems = (entry: Entry | null): ContextMenuItem[] => {
     if (!entry) {
       return [
@@ -120,9 +185,11 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
 
     const items: ContextMenuItem[] = []
 
-    // For folders/bundles, create inside them. For documents/assets, create in their parent dir.
+    // Where "new" lands: inside folders/bundles/databases; otherwise in the parent.
     const createTarget =
-      entry.kind === 'folder' || entry.kind === 'bundle' ? entry.path : dirname(entry.path)
+      entry.kind === 'folder' || entry.kind === 'bundle' || entry.kind === 'database'
+        ? entry.path
+        : dirname(entry.path)
     items.push({
       label: 'New document',
       onSelect: () => beginCreate(createTarget, 'document')
@@ -135,6 +202,34 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
       label: 'New database',
       onSelect: () => beginCreate(createTarget, 'database')
     })
+
+    // Convert / unwrap — only make sense for directory-like entries.
+    if (entry.kind === 'folder') {
+      items.push({
+        label: 'Convert to database',
+        onSelect: () => void handleConvertToDatabase(entry)
+      })
+      // Bundle conversion needs at least one .md direct-child.
+      const hasMdChild = entry.children.some(
+        (c) => c.kind === 'document'
+      )
+      if (hasMdChild) {
+        items.push({
+          label: 'Convert to bundle…',
+          onSelect: () => handleConvertToBundle(entry)
+        })
+      }
+    } else if (entry.kind === 'database') {
+      items.push({
+        label: 'Remove database view',
+        onSelect: () => void handleUnwrapDatabase(entry)
+      })
+    } else if (entry.kind === 'bundle') {
+      items.push({
+        label: 'Unbundle',
+        onSelect: () => void handleUnwrapBundle(entry)
+      })
+    }
 
     items.push({ label: 'Rename', onSelect: () => setRenamingPath(entry.path) })
     items.push({
@@ -159,6 +254,17 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
         <span className="truncate text-[12px] font-semibold text-[var(--c-text-muted)]">
           {workspace.tree.name || 'Workspace'}
         </span>
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            void handleRefresh()
+          }}
+          disabled={refreshing}
+          title="Refresh workspace"
+          className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-40"
+        >
+          <RefreshCw size={13} className={refreshing ? 'animate-spin' : undefined} />
+        </button>
       </div>
       <div ref={parentRef} className="flex-1 overflow-auto">
         <div
@@ -236,6 +342,13 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
           y={menu.y}
           items={buildMenuItems(menu.entry)}
           onClose={closeMenu}
+        />
+      )}
+      {bundlePickerFor && (
+        <BundleIndexPicker
+          entry={bundlePickerFor}
+          onPick={(p) => void handleBundlePickerPick(p)}
+          onCancel={() => setBundlePickerFor(null)}
         />
       )}
     </aside>
