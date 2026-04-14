@@ -89,9 +89,15 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
 
   const handleDelete = async (entry: Entry): Promise<void> => {
     const label = entry.kind === 'bundle' ? 'bundle' : entry.kind
+    // Network (UNC) paths on Windows have no Recycle Bin; warn the user that we
+    // may fall back to a permanent delete.
+    const isUnc = /^\\\\/.test(entry.path)
+    const message = isUnc
+      ? `Delete ${label} "${entry.name}"? Workspaces on network paths (\\\\…) have no Recycle Bin — this will permanently delete the file.`
+      : `Move ${label} "${entry.name}" to trash?`
     const ok = await window.api.dialog.confirm({
       title: 'Delete entry',
-      message: `Move ${label} "${entry.name}" to trash?`,
+      message,
       danger: true
     })
     if (!ok) return

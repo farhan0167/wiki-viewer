@@ -30,7 +30,7 @@ export function PropertyEditor({ def, value, onChange }: Props): ReactNode {
 }
 
 const baseInput =
-  'w-full rounded bg-transparent px-1.5 py-[3px] text-[13px] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] focus:bg-[var(--c-bg-hover)] focus:outline-none'
+  'w-full rounded bg-transparent px-2 py-[5px] text-[14.5px] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] focus:bg-[var(--c-bg-hover)] focus:outline-none'
 
 function StringInput({
   value,
@@ -209,15 +209,15 @@ function MultiSelectInput({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1 rounded px-1 py-[2px] hover:bg-[var(--c-bg-hover)]">
+    <div className="flex flex-wrap items-center gap-1.5 rounded px-1.5 py-[3px] hover:bg-[var(--c-bg-hover)]">
       {values.map((tag) => (
         <span
           key={tag}
-          className="inline-flex items-center gap-1 rounded bg-[var(--c-accent-soft)] px-1.5 py-[1px] text-[12px] text-[var(--c-accent)]"
+          className="inline-flex items-center gap-1 rounded bg-[var(--c-accent-soft)] px-2 py-[2px] text-[13px] text-[var(--c-accent)]"
         >
           {tag}
           <button onClick={() => remove(tag)} className="opacity-60 hover:opacity-100">
-            <X size={10} />
+            <X size={12} />
           </button>
         </span>
       ))}
@@ -235,7 +235,7 @@ function MultiSelectInput({
         }}
         list={def.options ? `opts-${def.name}` : undefined}
         placeholder={values.length ? '' : 'Empty'}
-        className="min-w-[80px] flex-1 bg-transparent text-[13px] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
+        className="min-w-[80px] flex-1 bg-transparent text-[14.5px] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
       />
       {def.options && (
         <datalist id={`opts-${def.name}`}>

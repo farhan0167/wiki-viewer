@@ -1,5 +1,5 @@
 appId: com.electron.app
-productName: wiki-viewwiki-view
+productName: wiki-view
 directories:
   buildResources: build
 files:
@@ -12,7 +12,7 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: wiki-viewwiki-view
+  executableName: wiki-view
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}

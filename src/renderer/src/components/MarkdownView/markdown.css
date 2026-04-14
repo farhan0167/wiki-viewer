@@ -9,7 +9,7 @@
 
 .markdown-body > * + *,
 .markdown-body-segment > * + * {
-  margin-top: 1.6em;
+  margin-top: 1.6em !important;
 }
 
 /* ─── Headings ─── */

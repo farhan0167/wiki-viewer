@@ -13,7 +13,7 @@ import {
   type Workspace
 } from '@shared/types'
 import { buildTree, readUserConfig, writeUserConfig } from './workspace'
-import { unwatchAll, unwatchWorkspace, watchWorkspace } from './watcher'
+import { refreshNow, unwatchAll, unwatchWorkspace, watchWorkspace } from './watcher'
 import { createEntry, deleteEntry, renameEntry, revealInFileManager } from './entries'
 import { readFile, readText, writeBody, writeFrontmatter } from './files'
 import { readSchema, writeSchema } from './schema'
@@ -50,6 +50,20 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
+  })
+
+  // Always-on DevTools toggle (F12 / Ctrl+Shift+I / Cmd+Opt+I on mac).
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    const toggleByFn = input.key === 'F12'
+    const toggleByChord =
+      input.key.toLowerCase() === 'i' &&
+      (input.control || input.meta) &&
+      input.shift
+    if (toggleByFn || toggleByChord) {
+      event.preventDefault()
+      mainWindow?.webContents.toggleDevTools()
+    }
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -132,17 +146,25 @@ function registerIpc(): void {
 
   ipcMain.handle(IpcChannels.entryCreate, async (_event, args: CreateEntryArgs) => {
     if (!activeRoot) throw new Error('No active workspace')
-    return createEntry(activeRoot, args)
+    const result = await createEntry(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+    return result
   })
 
   ipcMain.handle(IpcChannels.entryRename, async (_event, args: RenameEntryArgs) => {
     if (!activeRoot) throw new Error('No active workspace')
-    return renameEntry(activeRoot, args)
+    const result = await renameEntry(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [
+      { path: args.path, removed: true },
+      { path: result.path, removed: false }
+    ])
+    return result
   })
 
   ipcMain.handle(IpcChannels.entryDelete, async (_event, args: DeleteEntryArgs) => {
     if (!activeRoot) throw new Error('No active workspace')
     await deleteEntry(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [{ path: args.path, removed: true }])
   })
 
   ipcMain.handle(IpcChannels.entryReveal, async (_event, path: string) => {

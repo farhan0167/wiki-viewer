@@ -22,9 +22,15 @@ function isAnchorOnly(href: string): boolean {
 
 export function toProtocolUrl(absPath: string): string {
   // wikiview://local/<encoded absolute path>
-  // We use a fixed "local" host so the URL always has a host segment; Electron's
-  // standard-scheme parser otherwise folds an empty host into the path.
-  const encoded = encodeURI(absPath).replace(/#/g, '%23').replace(/\?/g, '%3F')
+  // We normalize backslashes to forward slashes first so Windows UNC paths
+  // (`\\host\share\...`) and drive paths (`C:\...`) round-trip cleanly through
+  // the URL parser. The leading `\\` on a UNC path becomes `//` which we then
+  // fold into a single `/` segment after the `local` host.
+  const fwd = absPath.replace(/\\/g, '/')
+  // Ensure exactly one leading slash (UNC double-slash collapses, drive paths get one prefix).
+  const withSlash = fwd.startsWith('/') ? fwd : '/' + fwd
+  const single = withSlash.replace(/^\/+/, '/')
+  const encoded = encodeURI(single).replace(/#/g, '%23').replace(/\?/g, '%3F')
   return 'wikiview://local' + encoded
 }
 

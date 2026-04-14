@@ -46,7 +46,7 @@ export function EmbeddedDocument({
   }, [filePath])
 
   return (
-    <div className="my-4">
+    <div className="wikiview-embed-child my-4">
       <button
         onClick={() => onNavigate(filePath)}
         className="mb-2 block text-[11.5px] text-[var(--c-text-soft)] hover:text-[var(--c-text-muted)] hover:underline"

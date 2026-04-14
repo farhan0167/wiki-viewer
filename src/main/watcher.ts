@@ -85,3 +85,25 @@ export async function unwatchWorkspace(root: string): Promise<void> {
 export async function unwatchAll(): Promise<void> {
   await Promise.all([...watched.keys()].map(unwatchWorkspace))
 }
+
+/** Force an immediate tree rebuild and broadcast. Use after our own mutations
+ *  (create/rename/delete) to avoid relying on flaky watcher events on network
+ *  shares (WSL 9P, SMB) where chokidar may miss unlink/add. */
+export async function refreshNow(
+  root: string,
+  window: BrowserWindow | null,
+  changes: PendingChange[] = []
+): Promise<void> {
+  try {
+    const tree: FolderEntry = await buildTree(root)
+    if (window && !window.isDestroyed()) {
+      const event: WorkspaceChangeEvent = { root, tree }
+      window.webContents.send(IpcChannels.workspaceChanged, event)
+    }
+    if (changes.length > 0) {
+      await applyChanges(root, window, changes)
+    }
+  } catch (err) {
+    console.error('[watcher] manual refresh failed:', err)
+  }
+}

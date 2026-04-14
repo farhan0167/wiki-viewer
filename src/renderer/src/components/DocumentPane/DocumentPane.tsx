@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Eye, Pencil, Columns2 } from 'lucide-react'
+import { Eye, Pencil, Columns2, List } from 'lucide-react'
 import { MarkdownEditor } from '../Editor/MarkdownEditor'
 import { MarkdownPreview } from '../MarkdownView/MarkdownPreview'
 import { PropertiesPanel } from '../Properties/PropertiesPanel'
+import { Outline } from './Outline'
 
 type Mode = 'preview' | 'source' | 'split'
 
@@ -24,6 +25,8 @@ export function DocumentPane({
   externalChangeToken
 }: Props): ReactNode {
   const [mode, setMode] = useState<Mode>('preview')
+  const [outlineOpen, setOutlineOpen] = useState(true)
+  const [previewScrollEl, setPreviewScrollEl] = useState<HTMLDivElement | null>(null)
   const [body, setBody] = useState<string>('')
   const [diskBody, setDiskBody] = useState<string>('')
   const [frontmatter, setFrontmatter] = useState<Record<string, unknown>>({})
@@ -162,6 +165,19 @@ export function DocumentPane({
         </div>
         <div className="flex items-center gap-2">
           <SegmentedMode mode={mode} onChange={setMode} />
+          {mode !== 'source' && (
+            <button
+              onClick={() => setOutlineOpen((o) => !o)}
+              title={outlineOpen ? 'Hide outline' : 'Show outline'}
+              className={`inline-flex items-center rounded p-1 transition-colors ${
+                outlineOpen
+                  ? 'bg-[var(--c-bg-muted)] text-[var(--c-text)]'
+                  : 'text-[var(--c-text-muted)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]'
+              }`}
+            >
+              <List size={14} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -188,25 +204,35 @@ export function DocumentPane({
       <div className="flex flex-1 overflow-hidden">
         {mode !== 'source' && (
           <div
-            className={`flex flex-col overflow-auto ${mode === 'split' ? 'flex-1 border-r border-[var(--c-border)]' : 'flex-1'}`}
+            className={`relative flex min-w-0 ${mode === 'split' ? 'flex-1 border-r border-[var(--c-border)]' : 'flex-1'}`}
           >
-            <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
-              <TitleInput value={title} onChange={updateTitle} />
-              <div className="mt-10">
-                <PropertiesPanel
-                  frontmatter={frontmatter}
-                  onChange={(next) => void saveFrontmatter(next)}
+            <div
+              ref={setPreviewScrollEl}
+              className="flex-1 overflow-auto"
+            >
+              <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
+                <TitleInput value={title} onChange={updateTitle} />
+                <div className="mt-10">
+                  <PropertiesPanel
+                    frontmatter={frontmatter}
+                    onChange={(next) => void saveFrontmatter(next)}
+                  />
+                </div>
+              </div>
+              <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
+                <MarkdownPreview
+                  body={body}
+                  docDir={docDir}
+                  workspaceRoot={workspaceRoot}
+                  onNavigate={onNavigate}
                 />
               </div>
             </div>
-            <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
-              <MarkdownPreview
-                body={body}
-                docDir={docDir}
-                workspaceRoot={workspaceRoot}
-                onNavigate={onNavigate}
-              />
-            </div>
+            {outlineOpen && mode === 'preview' && (
+              <aside className="w-[240px] shrink-0 overflow-auto border-l border-[var(--c-border)] pl-2">
+                <Outline body={body} scrollContainer={previewScrollEl} />
+              </aside>
+            )}
           </div>
         )}
         {mode !== 'preview' && (
@@ -233,11 +259,21 @@ function TitleInput({
   onChange(next: string): void
 }): ReactNode {
   const [local, setLocal] = useState(value)
+  const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     setLocal(value)
   }, [value])
+  // Auto-grow to fit content — sync height every time local changes.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = el.scrollHeight + 'px'
+  }, [local])
   return (
-    <input
+    <textarea
+      ref={ref}
+      rows={1}
       value={local}
       placeholder="Untitled"
       onChange={(e) => setLocal(e.target.value)}
@@ -248,10 +284,10 @@ function TitleInput({
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault()
-          ;(e.target as HTMLInputElement).blur()
+          ;(e.target as HTMLTextAreaElement).blur()
         }
       }}
-      className="w-full border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.15] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
+      className="w-full resize-none overflow-hidden border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.15] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
     />
   )
 }

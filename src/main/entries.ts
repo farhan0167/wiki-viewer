@@ -71,8 +71,24 @@ export async function renameEntry(
 
 export async function deleteEntry(root: string, args: DeleteEntryArgs): Promise<void> {
   assertInsideRoot(root, args.path)
-  // Moves to OS trash (Recycle Bin on Windows, Trash on macOS, gio/gvfs on Linux).
-  await shell.trashItem(args.path)
+  try {
+    await shell.trashItem(args.path)
+    return
+  } catch (err) {
+    // Windows UNC paths (e.g. \\wsl.localhost\...) have no Recycle Bin — fall back
+    // to permanent delete. The renderer is responsible for having already obtained
+    // explicit user confirmation before calling this.
+    const msg = (err as Error).message || String(err)
+    try {
+      await fs.rm(args.path, { recursive: true, force: true })
+    } catch (rmErr) {
+      throw new Error(
+        `Move to trash failed (${msg}); permanent delete also failed: ${
+          (rmErr as Error).message
+        }`
+      )
+    }
+  }
 }
 
 export function revealInFileManager(root: string, path: string): void {

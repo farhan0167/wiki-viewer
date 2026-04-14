@@ -25,14 +25,14 @@ const PROPERTY_TYPES: PropertyType[] = [
 ]
 
 const TYPE_ICONS: Record<PropertyType, ReactNode> = {
-  string: <Text size={12} />,
-  number: <Hash size={12} />,
-  date: <Calendar size={12} />,
-  datetime: <Calendar size={12} />,
-  checkbox: <CheckSquare size={12} />,
-  select: <List size={12} />,
-  multiselect: <Tag size={12} />,
-  url: <Link2 size={12} />
+  string: <Text size={15} />,
+  number: <Hash size={15} />,
+  date: <Calendar size={15} />,
+  datetime: <Calendar size={15} />,
+  checkbox: <CheckSquare size={15} />,
+  select: <List size={15} />,
+  multiselect: <Tag size={15} />,
+  url: <Link2 size={15} />
 }
 
 export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
@@ -64,7 +64,7 @@ export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
   const displayed = props.filter((p) => p.name !== 'title')
 
   return (
-    <div className="flex flex-col gap-[2px] text-[13.5px]">
+    <div className="flex flex-col gap-[2px] text-[14.5px]">
       {displayed.map((def) => (
         <PropertyRow
           key={def.name}
@@ -132,8 +132,8 @@ function PropertyRow({
   onDelete?: () => void
 }): ReactNode {
   return (
-    <div className="group grid grid-cols-[170px_1fr_20px] items-center gap-3 rounded px-1.5 py-[5px] hover:bg-[var(--c-bg-hover)]">
-      <div className="flex items-center gap-1.5 truncate text-[var(--c-text-muted)]" title={def.name}>
+    <div className="group grid grid-cols-[200px_1fr_20px] items-center gap-4 rounded px-2 py-[7px] hover:bg-[var(--c-bg-hover)]">
+      <div className="flex items-center gap-2 truncate text-[var(--c-text-muted)]" title={def.name}>
         <span className="text-[var(--c-text-soft)]">{TYPE_ICONS[def.type]}</span>
         <span className="truncate">{def.name}</span>
       </div>
