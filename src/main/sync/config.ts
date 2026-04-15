@@ -91,7 +91,7 @@ function normalizeConfig(input: unknown): SyncConfig | null {
   if (r.provider !== 's3') return null
   if (!r.bucket || !r.region || !r.endpoint) return null
   const interval = o.interval ?? 'manual'
-  return {
+  const out: SyncConfig = {
     enabled: Boolean(o.enabled),
     interval,
     remote: {
@@ -102,6 +102,20 @@ function normalizeConfig(input: unknown): SyncConfig | null {
       prefix: r.prefix ?? ''
     }
   }
+  if (
+    o.sizeLimits &&
+    typeof o.sizeLimits.warnBytes === 'number' &&
+    typeof o.sizeLimits.hardSkipBytes === 'number'
+  ) {
+    out.sizeLimits = {
+      warnBytes: Math.max(0, o.sizeLimits.warnBytes),
+      hardSkipBytes: Math.max(0, o.sizeLimits.hardSkipBytes)
+    }
+  }
+  if (typeof o.deviceName === 'string' && o.deviceName.trim()) {
+    out.deviceName = o.deviceName.trim()
+  }
+  return out
 }
 
 export async function readConfig(root: string): Promise<SyncConfig | null> {

@@ -320,10 +320,21 @@ export interface SyncRemote {
 
 export type SyncInterval = 'manual' | '30s' | '2m' | '5m' | '15m' | '1h'
 
+export interface SyncSizeLimits {
+  /** Files at or above this size are still synced but reported as warnings. */
+  warnBytes: number
+  /** Files at or above this size are hard-skipped (not uploaded, not tombstoned). */
+  hardSkipBytes: number
+}
+
 export interface SyncConfig {
   enabled: boolean
   interval: SyncInterval
   remote: SyncRemote
+  /** Optional per-file size caps; defaults to 50MB warn / 500MB skip. */
+  sizeLimits?: SyncSizeLimits
+  /** Override for `updatedBy` stamped on manifests; defaults to OS hostname. */
+  deviceName?: string
 }
 
 export interface ManifestEntry {
@@ -355,6 +366,8 @@ export interface SyncStatus {
     phase: 'manifest' | 'download' | 'upload' | 'commit'
     done: number
     total: number
+    /** Bytes transferred so far during this phase (download + upload only). */
+    bytes?: number
   }
 }
 
@@ -362,6 +375,22 @@ export interface SyncResult {
   uploaded: number
   downloaded: number
   deleted: number
+  durationMs: number
+  /** Files that exceeded `sizeLimits.hardSkipBytes` and were omitted. */
+  skipped?: Array<{ relPath: string; size: number }>
+  /** Files above `sizeLimits.warnBytes` but still synced. */
+  warned?: Array<{ relPath: string; size: number }>
+}
+
+export interface SyncGcResult {
+  /** Total objects under `prefix/files/` at scan time. */
+  scanned: number
+  /** Objects referenced by the manifest (including tombstones). */
+  referenced: number
+  /** Deleted orphans older than the safety window. */
+  deleted: number
+  /** Orphans present but skipped because they were within the safety window. */
+  tooYoung: number
   durationMs: number
 }
 
@@ -374,6 +403,31 @@ export interface SyncCloneArgs {
   remote: SyncRemote
   credentials: { accessKeyId: string; secretAccessKey: string }
   targetDir: string
+}
+
+/** Returned by `sync.probeFirstSync()` — drives the enable-on-existing modal. */
+export interface SyncFirstSyncProbe {
+  hasLocalState: boolean
+  remoteExists: boolean
+  remoteEntryCount: number
+}
+
+/** One conflict-artifact batch produced by a sync tick. */
+export interface SyncConflictBatch {
+  /** Timestamp folder name under `.wikiview/conflicts/`. */
+  ts: string
+  /** Absolute path to the batch folder. */
+  path: string
+  /** Entries inside, with parsed `.conflict.json` metadata when present. */
+  entries: Array<{
+    relPath: string
+    absPath: string
+    reason?: string
+    side?: 'local' | 'remote'
+    hash?: string
+    mtime?: string
+    capturedAt?: string
+  }>
 }
 
 // ───────────────────────── IPC surface ─────────────────────────
@@ -484,6 +538,19 @@ export interface WikiViewApi {
     ): Promise<SyncTestConnectionResult>
     cloneFromRemote(args: SyncCloneArgs): Promise<OpenWorkspaceResult>
     syncNow(): Promise<SyncResult>
+    /** Probe remote manifest + local state. Used to decide whether to
+     *  show the Adopt/Replace modal on first sync with an existing remote. */
+    probeFirstSync(): Promise<SyncFirstSyncProbe>
+    /** Treat local as authoritative: upload every local body, tombstone
+     *  remote-only paths, commit. */
+    replaceRemote(): Promise<SyncResult>
+    /** Enumerate `.wikiview/conflicts/<ts>/` batches for the active workspace. */
+    listConflicts(): Promise<SyncConflictBatch[]>
+    /** Trash a single conflict batch folder. */
+    deleteConflictBatch(ts: string): Promise<void>
+    /** Delete orphan objects under `prefix/files/` older than the safety
+     *  window (default 7 days). Safe to run while sync is idle. */
+    runOrphanGc(args?: { safetyWindowDays?: number }): Promise<SyncGcResult>
     getStatus(): Promise<SyncStatus>
     onStatus(listener: (status: SyncStatus) => void): () => void
   }
@@ -549,6 +616,11 @@ export const IpcChannels = {
   syncNow: 'wikiview:sync.now',
   syncTestConnectionDirect: 'wikiview:sync.testConnectionDirect',
   syncCloneFromRemote: 'wikiview:sync.cloneFromRemote',
+  syncProbeFirstSync: 'wikiview:sync.probeFirstSync',
+  syncReplaceRemote: 'wikiview:sync.replaceRemote',
+  syncListConflicts: 'wikiview:sync.listConflicts',
+  syncDeleteConflictBatch: 'wikiview:sync.deleteConflictBatch',
+  syncRunOrphanGc: 'wikiview:sync.runOrphanGc',
   syncGetStatus: 'wikiview:sync.getStatus',
   syncStatusChanged: 'wikiview:sync.statusChanged'
 } as const

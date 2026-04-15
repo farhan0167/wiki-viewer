@@ -1,25 +1,65 @@
 /**
- * Manifest build + three-way diff (diff lands in Phase 2; Phase 1 only needs
- * `buildLocalManifest`).
+ * Manifest build + tombstone helper.
  *
- * Ignore rules match [workspace.ts](../workspace.ts) + indexer: `.git`,
- * `node_modules`, `.wikiview`, dotfiles. `.wikiviewignore` is deferred to
- * Phase 5 per the spec.
+ * Ignore rules: built-in (`.git`, `node_modules`, `.wikiview`, dotfiles)
+ * plus `.wikiviewignore` — gitignore syntax, parsed with the `ignore`
+ * package. The ignore file itself is exempt from the dotfile rule and is
+ * included in the manifest, so rules stay identical across devices.
+ *
+ * Size caps: per-file `warnBytes` and `hardSkipBytes` (from SyncConfig or
+ * defaults). Hard-skipped files are excluded from the manifest and reported
+ * back to the caller via `SkippedFile[]`.
  */
 
 import { promises as fs } from 'fs'
 import { join, relative } from 'path'
+import ignore, { type Ignore } from 'ignore'
 import { toPosix } from '@shared/path'
-import type { Manifest, ManifestEntry } from '@shared/types'
+import type { Manifest, ManifestEntry, SyncSizeLimits } from '@shared/types'
 import { sha256File } from './hash'
 
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.wikiview', '.DS_Store'])
+const WIKIVIEWIGNORE = '.wikiviewignore'
+
+export const DEFAULT_SIZE_LIMITS: SyncSizeLimits = {
+  warnBytes: 50 * 1024 * 1024,
+  hardSkipBytes: 500 * 1024 * 1024
+}
+
+export interface SkippedFile {
+  relPath: string
+  size: number
+  reason: 'hard-skip'
+}
+
+export interface LocalManifestResult {
+  manifest: Manifest
+  /** Files that exceeded `hardSkipBytes` and were omitted from the manifest. */
+  skipped: SkippedFile[]
+  /** Files above `warnBytes` but below the hard cap — still synced. */
+  warned: SkippedFile[]
+}
 
 function isHidden(name: string): boolean {
   return name.startsWith('.')
 }
 
-async function walk(dir: string, out: string[]): Promise<void> {
+/** Load and parse `.wikiviewignore` if present. */
+async function loadIgnore(root: string): Promise<Ignore | null> {
+  try {
+    const raw = await fs.readFile(join(root, WIKIVIEWIGNORE), 'utf8')
+    return ignore().add(raw)
+  } catch {
+    return null
+  }
+}
+
+async function walk(
+  root: string,
+  dir: string,
+  out: string[],
+  ig: Ignore | null
+): Promise<void> {
   let dirents: import('fs').Dirent[]
   try {
     dirents = await fs.readdir(dir, { withFileTypes: true })
@@ -27,10 +67,20 @@ async function walk(dir: string, out: string[]): Promise<void> {
     return
   }
   for (const d of dirents) {
-    if (isHidden(d.name)) continue
-    if (IGNORED_DIRS.has(d.name)) continue
     const full = join(dir, d.name)
-    if (d.isDirectory()) await walk(full, out)
+    // Exempt `.wikiviewignore` from the hidden-file rule so it syncs.
+    if (d.name !== WIKIVIEWIGNORE && isHidden(d.name)) continue
+    if (IGNORED_DIRS.has(d.name)) continue
+
+    if (ig) {
+      // `ignore` expects POSIX paths relative to the root. Directories want
+      // a trailing slash for accurate matching of `foo/` patterns.
+      const rel = toPosix(relative(root, full))
+      const test = d.isDirectory() ? rel + '/' : rel
+      if (ig.ignores(test)) continue
+    }
+
+    if (d.isDirectory()) await walk(root, full, out, ig)
     else if (d.isFile()) out.push(full)
   }
 }
@@ -46,18 +96,31 @@ export async function buildLocalManifest(
   root: string,
   workspaceId: string,
   updatedBy: string,
-  prev?: Manifest | null
-): Promise<Manifest> {
+  prev?: Manifest | null,
+  sizeLimits?: SyncSizeLimits
+): Promise<LocalManifestResult> {
+  const limits = sizeLimits ?? DEFAULT_SIZE_LIMITS
+  const ig = await loadIgnore(root)
   const files: string[] = []
-  await walk(root, files)
+  await walk(root, root, files, ig)
 
   const entries: Record<string, ManifestEntry> = {}
+  const skipped: SkippedFile[] = []
+  const warned: SkippedFile[] = []
 
   for (const absPath of files) {
     const relPath = toPosix(relative(root, absPath))
     const stat = await fs.stat(absPath)
     const size = stat.size
     const mtime = stat.mtime.toISOString()
+
+    if (size >= limits.hardSkipBytes) {
+      skipped.push({ relPath, size, reason: 'hard-skip' })
+      continue
+    }
+    if (size >= limits.warnBytes) {
+      warned.push({ relPath, size, reason: 'hard-skip' })
+    }
 
     let hash: string | undefined
     const prior = prev?.entries[relPath]
@@ -77,11 +140,15 @@ export async function buildLocalManifest(
   }
 
   return {
-    version: 1,
-    workspaceId,
-    updatedAt: new Date().toISOString(),
-    updatedBy,
-    entries
+    manifest: {
+      version: 1,
+      workspaceId,
+      updatedAt: new Date().toISOString(),
+      updatedBy,
+      entries
+    },
+    skipped,
+    warned
   }
 }
 

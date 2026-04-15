@@ -24,7 +24,7 @@ import type { S3Wrapper } from './s3'
 import { setExpected } from './suppression'
 
 export interface ApplyProgress {
-  (phase: 'download', done: number, total: number): void
+  (phase: 'download', done: number, total: number, bytes?: number): void
 }
 
 export interface ApplyOutcome {
@@ -66,7 +66,8 @@ export async function applyPulls(
 
   const total = writes.length + divergences.length
   let done = 0
-  progress?.('download', done, total)
+  let downloadedBytes = 0
+  progress?.('download', done, total, downloadedBytes)
 
   await fs.mkdir(stagingDir, { recursive: true })
 
@@ -88,8 +89,9 @@ export async function applyPulls(
       setExpected(absTarget, op.entry.hash)
       await fs.rename(stagedPath, absTarget)
       touched.push(absTarget)
+      downloadedBytes += op.entry.size
       done++
-      progress?.('download', done, total)
+      progress?.('download', done, total, downloadedBytes)
     }
 
     // Phase: first-sync divergences. Save remote body under conflicts/, do
@@ -107,8 +109,9 @@ export async function applyPulls(
         capturedAt: new Date().toISOString()
       })
       newConflicts++
+      downloadedBytes += op.remoteEntry.size
       done++
-      progress?.('download', done, total)
+      progress?.('download', done, total, downloadedBytes)
     }
 
     // Phase: deletes via system trash. Optionally preserve loser under conflicts/.

@@ -45,7 +45,15 @@ export function createS3Client(
       accessKeyId: creds.accessKeyId,
       secretAccessKey: creds.secretAccessKey
     },
-    forcePathStyle: false
+    forcePathStyle: false,
+    // Phase 3 retry policy. The SDK's standard mode already handles
+    // transient errors (5xx, Throttling, RequestTimeout, network) with
+    // exponential backoff + jitter, and surfaces non-transient errors
+    // (4xx, 412 precondition, NoSuchKey) immediately. maxAttempts=4 is
+    // 1 try + 3 retries — enough to ride out a brief DNS hiccup without
+    // burning the user's tick budget on a genuinely dead bucket.
+    maxAttempts: 4,
+    retryMode: 'standard'
   })
 
   const prefix = remote.prefix ?? ''

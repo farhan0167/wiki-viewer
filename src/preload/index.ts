@@ -17,6 +17,9 @@ import {
   type Schema,
   type SyncCloneArgs,
   type SyncConfig,
+  type SyncConflictBatch,
+  type SyncFirstSyncProbe,
+  type SyncGcResult,
   type SyncRemote,
   type SyncResult,
   type SyncStatus,
@@ -157,6 +160,16 @@ const api: WikiViewApi = {
     cloneFromRemote: (args: SyncCloneArgs): Promise<OpenWorkspaceResult> =>
       ipcRenderer.invoke(IpcChannels.syncCloneFromRemote, args),
     syncNow: (): Promise<SyncResult> => ipcRenderer.invoke(IpcChannels.syncNow),
+    probeFirstSync: (): Promise<SyncFirstSyncProbe> =>
+      ipcRenderer.invoke(IpcChannels.syncProbeFirstSync),
+    replaceRemote: (): Promise<SyncResult> =>
+      ipcRenderer.invoke(IpcChannels.syncReplaceRemote),
+    listConflicts: (): Promise<SyncConflictBatch[]> =>
+      ipcRenderer.invoke(IpcChannels.syncListConflicts),
+    deleteConflictBatch: (ts: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.syncDeleteConflictBatch, ts),
+    runOrphanGc: (args?: { safetyWindowDays?: number }): Promise<SyncGcResult> =>
+      ipcRenderer.invoke(IpcChannels.syncRunOrphanGc, args),
     getStatus: (): Promise<SyncStatus> => ipcRenderer.invoke(IpcChannels.syncGetStatus),
     onStatus: (listener: (status: SyncStatus) => void): (() => void) => {
       const wrapped = (_event: IpcRendererEvent, payload: SyncStatus): void => listener(payload)
