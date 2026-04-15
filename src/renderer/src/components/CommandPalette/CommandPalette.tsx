@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { FileText, Book, Table2, Sun, Moon, Monitor, Cloud } from 'lucide-react'
+import { FileText, Book, Table2, Sun, Moon, Monitor, Cloud, CloudDownload } from 'lucide-react'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useIndexStore } from '@renderer/stores/index'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -9,6 +9,7 @@ interface Props {
   onClose(): void
   onNavigate(absPath: string): void
   onOpenSyncSettings?(): void
+  onOpenCloneFromRemote?(): void
 }
 
 interface Item {
@@ -32,7 +33,12 @@ function flattenNavigable(root: FolderEntry): Entry[] {
   return out
 }
 
-export function CommandPalette({ onClose, onNavigate, onOpenSyncSettings }: Props): ReactNode {
+export function CommandPalette({
+  onClose,
+  onNavigate,
+  onOpenSyncSettings,
+  onOpenCloneFromRemote
+}: Props): ReactNode {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const documents = useIndexStore((s) => s.documents)
   const setTheme = useSettingsStore((s) => s.setTheme)
@@ -111,6 +117,16 @@ export function CommandPalette({ onClose, onNavigate, onOpenSyncSettings }: Prop
       })
     }
 
+    if (onOpenCloneFromRemote) {
+      actions.push({
+        id: 'sync:clone',
+        kind: 'action',
+        title: 'Sync: Open project from remote',
+        action: () => onOpenCloneFromRemote(),
+        icon: <CloudDownload size={14} />
+      })
+    }
+
     const all = [...entryItems, ...actions]
     if (!q) return all.slice(0, 50)
     const scored = all
@@ -123,7 +139,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenSyncSettings }: Prop
       .sort((a, b) => a.idx - b.idx || a.it.title.localeCompare(b.it.title))
       .map((x) => x.it)
     return scored.slice(0, 50)
-  }, [entries, documents, query, onNavigate, setTheme, onOpenSyncSettings])
+  }, [entries, documents, query, onNavigate, setTheme, onOpenSyncSettings, onOpenCloneFromRemote])
 
   useEffect(() => {
     setActive(0)

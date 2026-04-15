@@ -208,9 +208,22 @@ function App(): React.JSX.Element {
                 setPaletteOpen(false)
                 setSyncSettingsOpen(true)
               }}
+              onOpenCloneFromRemote={() => {
+                setPaletteOpen(false)
+                setCloneOpen(true)
+              }}
             />
           )}
           {syncSettingsOpen && <SyncSettings onClose={() => setSyncSettingsOpen(false)} />}
+          {cloneOpen && (
+            <CloneFromRemote
+              onClose={() => setCloneOpen(false)}
+              onOpened={(ws) => {
+                setCloneOpen(false)
+                setWorkspace(ws)
+              }}
+            />
+          )}
           {workspace.isNew && (
             <ProjectNamePrompt
               defaultName={workspace.name}
