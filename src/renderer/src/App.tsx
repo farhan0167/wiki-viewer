@@ -155,7 +155,10 @@ function App(): React.JSX.Element {
     <div className="flex h-full w-full bg-[var(--c-bg)] text-[var(--c-text)]">
       {workspace ? (
         <>
-          <Sidebar onOpenProject={handleOpen} />
+          <Sidebar
+            onOpenProject={handleOpen}
+            onOpenSyncSettings={() => setSyncSettingsOpen(true)}
+          />
           <main className="flex min-w-0 flex-1 flex-col">
             <div className="flex-1 overflow-hidden">
               {viewTarget?.kind === 'markdown' ? (
