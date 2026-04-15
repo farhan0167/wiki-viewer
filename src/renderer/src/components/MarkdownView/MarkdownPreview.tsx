@@ -11,9 +11,11 @@ import {
   extractEmbeds,
   type EmbedExtract
 } from '@renderer/lib/transclusion'
+import { extractMermaid, type MermaidExtract } from '@renderer/lib/mermaidBlocks'
 import { useIndexStore } from '@renderer/stores/index'
 import { ViewRenderer } from '../Views/ViewRenderer'
 import { EmbeddedDocument, MAX_EMBED_DEPTH } from './EmbeddedDocument'
+import { MermaidBlock } from './MermaidBlock'
 
 function rewriteUrls(html: string, docDir: string, workspaceRoot: string): string {
   if (!html) return html
@@ -52,9 +54,17 @@ type Segment =
   | { type: 'html'; html: string }
   | { type: 'view'; id: string }
   | { type: 'embed'; id: string }
+  | { type: 'mermaid'; id: string }
 
 const COMBINED_RE =
-  /<p>\s*%%WIKIVIEW-(VIEW|EMBED):(wv-(?:view|embed)-\d+)%%\s*<\/p>|%%WIKIVIEW-(VIEW|EMBED):(wv-(?:view|embed)-\d+)%%/g
+  /<p>\s*%%WIKIVIEW-(VIEW|EMBED|MERMAID):(wv-(?:view|embed|mermaid)-\d+)%%\s*<\/p>|%%WIKIVIEW-(VIEW|EMBED|MERMAID):(wv-(?:view|embed|mermaid)-\d+)%%/g
+
+function kindToType(raw: string): 'view' | 'embed' | 'mermaid' {
+  const k = raw.toLowerCase()
+  if (k === 'view') return 'view'
+  if (k === 'mermaid') return 'mermaid'
+  return 'embed'
+}
 
 function splitSegments(html: string): Segment[] {
   const out: Segment[] = []
@@ -64,9 +74,9 @@ function splitSegments(html: string): Segment[] {
     if (idx > last) {
       out.push({ type: 'html', html: html.slice(last, idx) })
     }
-    const kind = (match[1] || match[3]).toLowerCase()
+    const kind = match[1] || match[3]
     const id = match[2] || match[4]
-    out.push({ type: kind === 'view' ? 'view' : 'embed', id })
+    out.push({ type: kindToType(kind), id })
     last = idx + match[0].length
   }
   if (last < html.length) {
@@ -95,6 +105,7 @@ export function MarkdownPreview({
   const [error, setError] = useState<string | null>(null)
   const [embeddedViews, setEmbeddedViews] = useState<EmbeddedViewExtract['views']>([])
   const [embeds, setEmbeds] = useState<EmbedExtract['embeds']>([])
+  const [mermaidBlocks, setMermaidBlocks] = useState<MermaidExtract['blocks']>([])
   const documents = useIndexStore((s) => s.documents)
 
   const currentDocPath = useMemo(() => docDir + '/_.md', [docDir])
@@ -115,10 +126,12 @@ export function MarkdownPreview({
     setError(null)
     void (async () => {
       try {
-        const viewExtract = extractEmbeddedViews(body)
+        const mermaidExtract = extractMermaid(body)
+        const viewExtract = extractEmbeddedViews(mermaidExtract.body)
         const embedExtract = extractEmbeds(viewExtract.body, currentDocPath, documents)
         const rendered = await renderMarkdown(embedExtract.body)
         if (!cancelled) {
+          setMermaidBlocks(mermaidExtract.blocks)
           setEmbeddedViews(viewExtract.views)
           setEmbeds(embedExtract.embeds)
           setRawHtml(rendered)
@@ -173,6 +186,11 @@ export function MarkdownPreview({
               dangerouslySetInnerHTML={{ __html: seg.html }}
             />
           )
+        }
+        if (seg.type === 'mermaid') {
+          const entry = mermaidBlocks.find((b) => b.id === seg.id)
+          if (!entry) return null
+          return <MermaidBlock key={`m-${i}`} id={entry.id} source={entry.source} />
         }
         if (seg.type === 'view') {
           const entry = embeddedViews.find((v) => v.id === seg.id)
