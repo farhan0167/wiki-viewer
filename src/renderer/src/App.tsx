@@ -6,11 +6,14 @@ import { useSchemaStore } from './stores/schema'
 import { useIndexStore } from './stores/index'
 import { useLinksStore } from './stores/links'
 import { useSettingsStore, wireSystemThemeListener } from './stores/settings'
+import { useSyncStore } from './stores/sync'
 import { Sidebar } from './components/Sidebar/Sidebar'
 import { DocumentPane } from './components/DocumentPane/DocumentPane'
 import { AssetPane } from './components/AssetPane/AssetPane'
 import { DatabasePane } from './components/DatabasePane/DatabasePane'
 import { CommandPalette } from './components/CommandPalette/CommandPalette'
+import { SyncSettings } from './components/SyncSettings/SyncSettings'
+import { ProjectNamePrompt } from './components/ProjectNamePrompt/ProjectNamePrompt'
 import { findDocumentByFilePath, findEntryByPath } from './lib/tree'
 
 function App(): React.JSX.Element {
@@ -19,6 +22,7 @@ function App(): React.JSX.Element {
   const error = useWorkspaceStore((s) => s.error)
   const setWorkspace = useWorkspaceStore((s) => s.setWorkspace)
   const setTree = useWorkspaceStore((s) => s.setTree)
+  const setWorkspaceName = useWorkspaceStore((s) => s.setName)
   const setError = useWorkspaceStore((s) => s.setError)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
   const loadSchema = useSchemaStore((s) => s.load)
@@ -28,9 +32,12 @@ function App(): React.JSX.Element {
   const applyLinks = useLinksStore((s) => s.apply)
   const loadSettings = useSettingsStore((s) => s.load)
   const themePref = useSettingsStore((s) => s.settings.theme)
+  const loadSync = useSyncStore((s) => s.load)
+  const setSyncStatus = useSyncStore((s) => s.setStatus)
 
   const [externalChangeToken, setExternalChangeToken] = useState(0)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [syncSettingsOpen, setSyncSettingsOpen] = useState(false)
 
   useEffect(() => {
     void loadSettings()
@@ -56,7 +63,12 @@ function App(): React.JSX.Element {
     void loadSchema()
     void loadIndex()
     void loadLinks()
-  }, [workspace, loadSchema, loadIndex, loadLinks])
+    void loadSync()
+  }, [workspace, loadSchema, loadIndex, loadLinks, loadSync])
+
+  useEffect(() => {
+    return window.api.sync.onStatus(setSyncStatus)
+  }, [setSyncStatus])
 
   useEffect(() => {
     if (!workspace) return
@@ -189,6 +201,20 @@ function App(): React.JSX.Element {
               onNavigate={(p) => {
                 navigateToPath(p)
                 setPaletteOpen(false)
+              }}
+              onOpenSyncSettings={() => {
+                setPaletteOpen(false)
+                setSyncSettingsOpen(true)
+              }}
+            />
+          )}
+          {syncSettingsOpen && <SyncSettings onClose={() => setSyncSettingsOpen(false)} />}
+          {workspace.isNew && (
+            <ProjectNamePrompt
+              defaultName={workspace.name}
+              onSubmit={async (name) => {
+                const res = await window.api.workspace.setName(name)
+                setWorkspaceName(res.name)
               }}
             />
           )}

@@ -15,6 +15,10 @@ import {
   type PingResult,
   type RenameEntryArgs,
   type Schema,
+  type SyncConfig,
+  type SyncResult,
+  type SyncStatus,
+  type SyncTestConnectionResult,
   type ViewDefinition,
   type ViewKind,
   type WikiViewApi,
@@ -40,7 +44,9 @@ const api: WikiViewApi = {
         listener(payload)
       ipcRenderer.on(IpcChannels.workspaceChanged, wrapped)
       return () => ipcRenderer.removeListener(IpcChannels.workspaceChanged, wrapped)
-    }
+    },
+    setName: (name: string): Promise<{ name: string }> =>
+      ipcRenderer.invoke(IpcChannels.workspaceSetName, name)
   },
 
   entry: {
@@ -126,6 +132,26 @@ const api: WikiViewApi = {
     read: (): Promise<AppSettings> => ipcRenderer.invoke(IpcChannels.settingsRead),
     write: (next: AppSettings): Promise<AppSettings> =>
       ipcRenderer.invoke(IpcChannels.settingsWrite, next)
+  },
+
+  sync: {
+    getConfig: (): Promise<SyncConfig | null> =>
+      ipcRenderer.invoke(IpcChannels.syncGetConfig),
+    setConfig: (config: SyncConfig): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.syncSetConfig, config),
+    setCredentials: (creds: { accessKeyId: string; secretAccessKey: string }): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.syncSetCredentials, creds),
+    hasCredentials: (): Promise<boolean> =>
+      ipcRenderer.invoke(IpcChannels.syncHasCredentials),
+    testConnection: (): Promise<SyncTestConnectionResult> =>
+      ipcRenderer.invoke(IpcChannels.syncTestConnection),
+    syncNow: (): Promise<SyncResult> => ipcRenderer.invoke(IpcChannels.syncNow),
+    getStatus: (): Promise<SyncStatus> => ipcRenderer.invoke(IpcChannels.syncGetStatus),
+    onStatus: (listener: (status: SyncStatus) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: SyncStatus): void => listener(payload)
+      ipcRenderer.on(IpcChannels.syncStatusChanged, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.syncStatusChanged, wrapped)
+    }
   }
 }
 

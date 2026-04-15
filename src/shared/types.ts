@@ -66,6 +66,10 @@ export interface Workspace {
   root: string
   /** The root tree. Root is a synthetic FolderEntry whose `path` === `root`. */
   tree: FolderEntry
+  /** Display name for the project. Defaults to basename of `root` on first open. */
+  name: string
+  /** True when `.wikiview/workspace.json` was just created this open — renderer should prompt for a name. */
+  isNew: boolean
 }
 
 export interface OpenWorkspaceResult {
@@ -303,6 +307,69 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = { theme: 'system' }
 
+// ───────────────────────── Sync (S3) ─────────────────────────
+
+export interface SyncRemote {
+  provider: 's3'
+  endpoint: string
+  region: string
+  bucket: string
+  /** Key prefix within the bucket. Trailing slash optional; normalized server-side. */
+  prefix: string
+}
+
+export type SyncInterval = 'manual' | '30s' | '2m' | '5m' | '15m' | '1h'
+
+export interface SyncConfig {
+  enabled: boolean
+  interval: SyncInterval
+  remote: SyncRemote
+}
+
+export interface ManifestEntry {
+  /** sha256 of file contents, hex. */
+  hash: string
+  size: number
+  /** ISO 8601 local mtime at upload time. */
+  mtime: string
+  deleted?: true
+  deletedAt?: string
+}
+
+export interface Manifest {
+  version: 1
+  workspaceId: string
+  updatedAt: string
+  updatedBy: string
+  /** Key: POSIX relative path from workspace root. */
+  entries: Record<string, ManifestEntry>
+}
+
+export type SyncState = 'disabled' | 'idle' | 'syncing' | 'error'
+
+export interface SyncStatus {
+  state: SyncState
+  lastSyncedAt: string | null
+  lastError: string | null
+  inFlight?: {
+    phase: 'manifest' | 'download' | 'upload' | 'commit'
+    done: number
+    total: number
+  }
+}
+
+export interface SyncResult {
+  uploaded: number
+  downloaded: number
+  deleted: number
+  durationMs: number
+}
+
+export interface SyncTestConnectionResult {
+  ok: boolean
+  error?: string
+}
+
 // ───────────────────────── IPC surface ─────────────────────────
 
 export interface WikiViewApi {
@@ -321,6 +388,8 @@ export interface WikiViewApi {
     unwatch(root: string): Promise<void>
     /** Subscribe to tree-change events. Returns an unsubscribe fn. */
     onChange(listener: (event: WorkspaceChangeEvent) => void): () => void
+    /** Set the active workspace's display name (persisted in `.wikiview/workspace.json`). */
+    setName(name: string): Promise<{ name: string }>
   }
 
   entry: {
@@ -394,6 +463,17 @@ export interface WikiViewApi {
     read(): Promise<AppSettings>
     write(next: AppSettings): Promise<AppSettings>
   }
+
+  sync: {
+    getConfig(): Promise<SyncConfig | null>
+    setConfig(config: SyncConfig): Promise<void>
+    setCredentials(creds: { accessKeyId: string; secretAccessKey: string }): Promise<void>
+    hasCredentials(): Promise<boolean>
+    testConnection(): Promise<SyncTestConnectionResult>
+    syncNow(): Promise<SyncResult>
+    getStatus(): Promise<SyncStatus>
+    onStatus(listener: (status: SyncStatus) => void): () => void
+  }
 }
 
 export interface PingResult {
@@ -411,6 +491,7 @@ export const IpcChannels = {
   workspaceWatch: 'wikiview:workspace.watch',
   workspaceUnwatch: 'wikiview:workspace.unwatch',
   workspaceChanged: 'wikiview:workspace.changed',
+  workspaceSetName: 'wikiview:workspace.setName',
 
   entryCreate: 'wikiview:entry.create',
   entryRename: 'wikiview:entry.rename',
@@ -444,7 +525,16 @@ export const IpcChannels = {
   viewWrite: 'wikiview:view.write',
 
   settingsRead: 'wikiview:settings.read',
-  settingsWrite: 'wikiview:settings.write'
+  settingsWrite: 'wikiview:settings.write',
+
+  syncGetConfig: 'wikiview:sync.getConfig',
+  syncSetConfig: 'wikiview:sync.setConfig',
+  syncSetCredentials: 'wikiview:sync.setCredentials',
+  syncHasCredentials: 'wikiview:sync.hasCredentials',
+  syncTestConnection: 'wikiview:sync.testConnection',
+  syncNow: 'wikiview:sync.now',
+  syncGetStatus: 'wikiview:sync.getStatus',
+  syncStatusChanged: 'wikiview:sync.statusChanged'
 } as const
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

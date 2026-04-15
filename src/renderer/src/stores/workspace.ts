@@ -12,6 +12,7 @@ interface WorkspaceState {
 
   setWorkspace(ws: Workspace | null): void
   setTree(tree: FolderEntry): void
+  setName(name: string): void
   toggleExpanded(path: string): void
   setExpanded(path: string, value: boolean): void
   selectPath(path: string | null): void
@@ -35,6 +36,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setTree: (tree) =>
     set((state) =>
       state.workspace ? { workspace: { ...state.workspace, tree } } : {}
+    ),
+
+  setName: (name) =>
+    set((state) =>
+      state.workspace ? { workspace: { ...state.workspace, name, isNew: false } } : {}
     ),
 
   toggleExpanded: (path) =>
