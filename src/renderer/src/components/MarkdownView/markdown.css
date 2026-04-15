@@ -97,21 +97,21 @@
   height: 1em;
 }
 
-/* Task list items: hide bullet, align checkbox with text (Notion-style). */
+/* Task list items: checkbox sits in the gutter so nested blocks flow below text. */
 .markdown-body ul.contains-task-list {
   list-style: none;
   padding-left: 0.25em;
 }
 .markdown-body li.task-list-item {
   list-style: none;
-  display: flex;
-  align-items: baseline;
-  gap: 0.4em;
+  position: relative;
+  padding-left: 1.6em;
 }
 .markdown-body li.task-list-item > input[type='checkbox'] {
+  position: absolute;
+  left: 0.2em;
+  top: 0.35em;
   margin: 0;
-  transform: translateY(0.15em);
-  flex-shrink: 0;
 }
 
 /* ─── Links ─── */
