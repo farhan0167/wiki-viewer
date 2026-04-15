@@ -9,11 +9,16 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import {
   IpcChannels,
+  type OpenWorkspaceResult,
+  type SyncCloneArgs,
   type SyncConfig,
+  type SyncRemote,
   type SyncResult,
   type SyncStatus,
-  type SyncTestConnectionResult
+  type SyncTestConnectionResult,
+  type Workspace
 } from '@shared/types'
+import { cloneFromRemote } from './clone'
 import {
   readConfig,
   writeConfig,
@@ -24,7 +29,7 @@ import {
   resolveCredentials,
   setCredentials as writeCredentials
 } from './credentials'
-import { runUploadOnlyTick, testConnection } from './engine'
+import { runSyncTick, testConnection } from './engine'
 
 let currentStatus: SyncStatus = {
   state: 'idle',
@@ -43,6 +48,9 @@ function broadcast(window: BrowserWindow | null, status: SyncStatus): void {
 export interface SyncContext {
   getActiveRoot: () => string | null
   getWindow: () => BrowserWindow | null
+  /** Caller-supplied bridge into main's `openWorkspaceAt`, so the clone
+   *  handler can finish by opening the freshly-cloned directory. */
+  openWorkspace: (root: string) => Promise<Workspace>
 }
 
 function requireRoot(ctx: SyncContext): string {
@@ -119,7 +127,7 @@ export function registerSyncIpc(ctx: SyncContext): void {
       lastError: null
     })
     try {
-      const result = await runUploadOnlyTick(root, (phase, done, total) => {
+      const result = await runSyncTick(root, window, (phase, done, total) => {
         broadcast(window, {
           state: 'syncing',
           lastSyncedAt: currentStatus.lastSyncedAt,
@@ -146,6 +154,54 @@ export function registerSyncIpc(ctx: SyncContext): void {
   ipcMain.handle(IpcChannels.syncGetStatus, async (): Promise<SyncStatus> => {
     return currentStatus
   })
+
+  ipcMain.handle(
+    IpcChannels.syncTestConnectionDirect,
+    async (
+      _event,
+      args: {
+        remote: SyncRemote
+        credentials: { accessKeyId: string; secretAccessKey: string }
+      }
+    ): Promise<SyncTestConnectionResult> => {
+      const remote = { ...args.remote, prefix: normalizePrefix(args.remote.prefix) }
+      return testConnection({ enabled: true, interval: 'manual', remote }, args.credentials)
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.syncCloneFromRemote,
+    async (_event, args: SyncCloneArgs): Promise<OpenWorkspaceResult> => {
+      const window = ctx.getWindow()
+      broadcast(window, {
+        state: 'syncing',
+        lastSyncedAt: null,
+        lastError: null,
+        inFlight: { phase: 'download', done: 0, total: 0 }
+      })
+      try {
+        const { workspacePath } = await cloneFromRemote(args, (phase, done, total) => {
+          broadcast(window, {
+            state: 'syncing',
+            lastSyncedAt: null,
+            lastError: null,
+            inFlight: { phase: phase === 'manifest' ? 'manifest' : 'download', done, total }
+          })
+        })
+        const workspace = await ctx.openWorkspace(workspacePath)
+        broadcast(window, {
+          state: 'idle',
+          lastSyncedAt: new Date().toISOString(),
+          lastError: null
+        })
+        return { workspace, cancelled: false }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        broadcast(window, { state: 'error', lastSyncedAt: null, lastError: msg })
+        throw err
+      }
+    }
+  )
 }
 
 /** Called from main/index.ts when a workspace is opened, to initialize status. */

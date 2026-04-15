@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FolderOpen } from 'lucide-react'
+import { CloudDownload, FolderOpen } from 'lucide-react'
 import { dirname } from './lib/path'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSchemaStore } from './stores/schema'
@@ -13,6 +13,7 @@ import { AssetPane } from './components/AssetPane/AssetPane'
 import { DatabasePane } from './components/DatabasePane/DatabasePane'
 import { CommandPalette } from './components/CommandPalette/CommandPalette'
 import { SyncSettings } from './components/SyncSettings/SyncSettings'
+import { CloneFromRemote } from './components/CloneFromRemote/CloneFromRemote'
 import { ProjectNamePrompt } from './components/ProjectNamePrompt/ProjectNamePrompt'
 import { findDocumentByFilePath, findEntryByPath } from './lib/tree'
 
@@ -38,6 +39,7 @@ function App(): React.JSX.Element {
   const [externalChangeToken, setExternalChangeToken] = useState(0)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [syncSettingsOpen, setSyncSettingsOpen] = useState(false)
+  const [cloneOpen, setCloneOpen] = useState(false)
 
   useEffect(() => {
     void loadSettings()
@@ -227,16 +229,33 @@ function App(): React.JSX.Element {
           <p className="text-[14px] text-[var(--c-text-muted)]">
             A local-first Notion for your markdown files.
           </p>
-          <button
-            onClick={handleOpen}
-            className="inline-flex items-center gap-2 rounded-md bg-[var(--c-accent)] px-4 py-2 text-[13.5px] font-medium text-white shadow-sm hover:brightness-110"
-          >
-            <FolderOpen size={16} /> Open project
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleOpen}
+              className="inline-flex items-center gap-2 rounded-md bg-[var(--c-accent)] px-4 py-2 text-[13.5px] font-medium text-white shadow-sm hover:brightness-110"
+            >
+              <FolderOpen size={16} /> Open project
+            </button>
+            <button
+              onClick={() => setCloneOpen(true)}
+              className="inline-flex items-center gap-2 rounded-md border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-4 py-2 text-[13.5px] font-medium text-[var(--c-text)] hover:bg-[var(--c-bg-hover)]"
+            >
+              <CloudDownload size={16} /> Open from remote
+            </button>
+          </div>
           {error && (
             <code className="rounded bg-[var(--c-bg-muted)] px-3 py-1 text-[12px] text-[var(--c-danger)]">
               {error}
             </code>
+          )}
+          {cloneOpen && (
+            <CloneFromRemote
+              onClose={() => setCloneOpen(false)}
+              onOpened={(ws) => {
+                setCloneOpen(false)
+                setWorkspace(ws)
+              }}
+            />
           )}
         </div>
       )}

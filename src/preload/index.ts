@@ -15,7 +15,9 @@ import {
   type PingResult,
   type RenameEntryArgs,
   type Schema,
+  type SyncCloneArgs,
   type SyncConfig,
+  type SyncRemote,
   type SyncResult,
   type SyncStatus,
   type SyncTestConnectionResult,
@@ -87,7 +89,9 @@ const api: WikiViewApi = {
 
   dialog: {
     confirm: (args: { title?: string; message: string; danger?: boolean }): Promise<boolean> =>
-      ipcRenderer.invoke(IpcChannels.dialogConfirm, args)
+      ipcRenderer.invoke(IpcChannels.dialogConfirm, args),
+    pickDirectory: (args?: { title?: string }): Promise<string | null> =>
+      ipcRenderer.invoke(IpcChannels.dialogPickDirectory, args ?? {})
   },
 
   schema: {
@@ -145,6 +149,13 @@ const api: WikiViewApi = {
       ipcRenderer.invoke(IpcChannels.syncHasCredentials),
     testConnection: (): Promise<SyncTestConnectionResult> =>
       ipcRenderer.invoke(IpcChannels.syncTestConnection),
+    testConnectionDirect: (args: {
+      remote: SyncRemote
+      credentials: { accessKeyId: string; secretAccessKey: string }
+    }): Promise<SyncTestConnectionResult> =>
+      ipcRenderer.invoke(IpcChannels.syncTestConnectionDirect, args),
+    cloneFromRemote: (args: SyncCloneArgs): Promise<OpenWorkspaceResult> =>
+      ipcRenderer.invoke(IpcChannels.syncCloneFromRemote, args),
     syncNow: (): Promise<SyncResult> => ipcRenderer.invoke(IpcChannels.syncNow),
     getStatus: (): Promise<SyncStatus> => ipcRenderer.invoke(IpcChannels.syncGetStatus),
     onStatus: (listener: (status: SyncStatus) => void): (() => void) => {

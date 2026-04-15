@@ -1,33 +1,51 @@
 /**
- * Phase 1 sync engine: upload-only tick.
+ * Phase 2 sync engine: bidirectional tick.
  *
  *   1. Fetch remote manifest (+ETag). 404 → empty manifest, first-ever push.
  *   2. Build local manifest (hash all files, reuse prev hashes via size+mtime).
- *   3. Derive the uploaded manifest: local entries + tombstones for paths
- *      the user deleted since last sync.
- *   4. Upload every body whose hash isn't already in remote (HEAD-skip).
- *   5. Conditional PUT the manifest (If-Match ETag, or If-None-Match: * on
+ *   3. Read S = sync-state.json (last uploaded by this device).
+ *   4. Three-way diff(L, R, S) → per-path ops.
+ *   5. Apply pulls (downloads stream-hash-verify + atomic rename, tombstone
+ *      trashes, conflict sidecars). Watcher is quiesced for the duration so
+ *      tree rendering never observes a half-applied bundle/database.
+ *   6. Apply pushes (body uploads under files/<hash>, HEAD-skip when already
+ *      present). LWW "remote loser" bodies are downloaded to the conflicts
+ *      sidecar first so no bytes are silently lost.
+ *   7. Conditional PUT manifest (If-Match ETag, or If-None-Match: * on
  *      first push). On 412, abort cleanly — do not write sync-state.json.
- *   6. Write sync-state.json = the manifest we just uploaded.
- *
- * Downloads, three-way diff, conflict rows — all Phase 2.
+ *   8. Write sync-state.json = the manifest we just uploaded.
+ *   9. Resume watcher + emit one tree/index refresh for the whole batch.
  */
 
 import { promises as fs } from 'fs'
 import { hostname } from 'os'
-import { join } from 'path'
-import type { Manifest, SyncConfig, SyncResult } from '@shared/types'
+import { join, dirname } from 'path'
+import { createHash } from 'crypto'
+import type { BrowserWindow } from 'electron'
+import type { Manifest, ManifestEntry, SyncConfig, SyncResult } from '@shared/types'
 import { readConfig, readSyncState, writeSyncState, getOrCreateWorkspaceId } from './config'
 import { resolveCredentials } from './credentials'
-import { buildLocalManifest, tombstonesForMissing } from './manifest'
+import { buildLocalManifest } from './manifest'
 import { createS3Client, isPreconditionFailed, type S3Wrapper } from './s3'
+import { diff, type DiffOp } from './diff'
+import { applyPulls, buildNextEntries } from './apply'
+import { quiesceWorkspace, refreshNow } from '../watcher'
+import { GetObjectCommand } from '@aws-sdk/client-s3'
+import { Readable } from 'stream'
+import { pipeline } from 'stream/promises'
+import { createWriteStream } from 'fs'
 
 export interface TickProgress {
-  (phase: 'manifest' | 'upload' | 'commit', done: number, total: number): void
+  (
+    phase: 'manifest' | 'download' | 'upload' | 'commit',
+    done: number,
+    total: number
+  ): void
 }
 
-export async function runUploadOnlyTick(
+export async function runSyncTick(
   root: string,
+  window: BrowserWindow | null,
   progress?: TickProgress
 ): Promise<SyncResult> {
   const start = Date.now()
@@ -48,76 +66,112 @@ export async function runUploadOnlyTick(
 
   const prev = await readSyncState(root)
   const local = await buildLocalManifest(root, workspaceId, hostname(), prev)
+  const { ops } = diff(local, remote.manifest, prev)
 
-  // Phase 1 shortcut: the "uploaded" manifest is local + tombstones for
-  // paths we lost since our last sync. We don't yet reconcile with remote
-  // deletes/changes — that's Phase 2.
-  const tombstones = tombstonesForMissing(local, prev)
-  const toUpload: Manifest = {
-    ...local,
-    entries: { ...remote.manifest.entries, ...local.entries, ...tombstones }
-  }
-  // Make tombstones authoritative over any resurrected-by-other-device
-  // entries in remote. (Narrow Phase 1 semantics; Phase 2's diff takes over.)
-  for (const [path, entry] of Object.entries(tombstones)) {
-    toUpload.entries[path] = entry
-  }
+  const pullCount = ops.filter(
+    (o) => o.kind === 'pull-write' || o.kind === 'pull-delete' || o.kind === 'first-sync-divergence'
+  ).length
+  const pushUploads = ops.filter(
+    (o): o is Extract<DiffOp, { kind: 'push-upload' }> => o.kind === 'push-upload'
+  )
 
-  // Identify bodies needing upload: any hash in our local manifest that
-  // isn't present remotely.
-  const remoteHashes = new Set<string>()
-  for (const entry of Object.values(remote.manifest.entries)) {
-    if (!entry.deleted) remoteHashes.add(entry.hash)
-  }
-  const uploads = collectUploads(root, local, remoteHashes)
-
+  const release = quiesceWorkspace(root)
+  let pullOutcome: Awaited<ReturnType<typeof applyPulls>> | null = null
   let uploaded = 0
-  let processed = 0
-  progress?.('upload', 0, uploads.length)
-  for (const u of uploads) {
-    // Cheap HEAD — skips if another device already pushed the same bytes.
-    const head = await s3.headObject(s3.contentKey(u.hash))
-    if (!head.exists) {
-      const body = await fs.readFile(u.absPath)
-      await s3.putObject(s3.contentKey(u.hash), body)
-      uploaded++
-    }
-    processed++
-    progress?.('upload', processed, uploads.length)
-  }
-
-  // Commit manifest with conditional write.
-  progress?.('commit', 0, 1)
-  const body = Buffer.from(JSON.stringify(toUpload, null, 2), 'utf8')
   try {
-    if (remote.etag) {
-      await s3.putObject(s3.manifestKey, body, {
-        contentType: 'application/json',
-        ifMatch: remote.etag
-      })
-    } else {
-      await s3.putObject(s3.manifestKey, body, {
-        contentType: 'application/json',
-        ifNoneMatch: '*'
+    if (pullCount > 0) {
+      pullOutcome = await applyPulls(root, s3, ops, (phase, done, total) => {
+        progress?.(phase, done, total)
       })
     }
-  } catch (err) {
-    if (isPreconditionFailed(err)) {
-      throw new Error(
-        'Another device committed during this sync. Try again — your local changes survive.'
+
+    progress?.('upload', 0, pushUploads.length)
+    let processed = 0
+    const seenHashes = new Set<string>()
+    for (const op of pushUploads) {
+      // LWW: download remote-loser body to conflicts sidecar before we
+      // overwrite the remote manifest away from it. Bodies are content-
+      // addressed and immutable, so this is safe to do even after upload.
+      if (op.saveRemoteLoser) {
+        await saveRemoteLoserSidecar(root, s3, op.relPath, op.saveRemoteLoser)
+      }
+
+      if (!seenHashes.has(op.entry.hash)) {
+        seenHashes.add(op.entry.hash)
+        const head = await s3.headObject(s3.contentKey(op.entry.hash))
+        if (!head.exists) {
+          const body = await fs.readFile(join(root, op.relPath))
+          await s3.putObject(s3.contentKey(op.entry.hash), body)
+          uploaded++
+        }
+      }
+      processed++
+      progress?.('upload', processed, pushUploads.length)
+    }
+
+    // Commit new manifest.
+    progress?.('commit', 0, 1)
+    const entries = buildNextEntries(ops)
+    // Carry first-sync-divergence paths forward from remote unchanged — the
+    // spec: "Do not write a manifest entry for <path> this tick".
+    for (const op of ops) {
+      if (op.kind === 'first-sync-divergence') {
+        entries[op.relPath] = op.remoteEntry
+      }
+    }
+    const toUpload: Manifest = {
+      version: 1,
+      workspaceId,
+      updatedAt: new Date().toISOString(),
+      updatedBy: hostname(),
+      entries
+    }
+    const body = Buffer.from(JSON.stringify(toUpload, null, 2), 'utf8')
+    try {
+      if (remote.etag) {
+        await s3.putObject(s3.manifestKey, body, {
+          contentType: 'application/json',
+          ifMatch: remote.etag
+        })
+      } else {
+        await s3.putObject(s3.manifestKey, body, {
+          contentType: 'application/json',
+          ifNoneMatch: '*'
+        })
+      }
+    } catch (err) {
+      if (isPreconditionFailed(err)) {
+        throw new Error(
+          'Another device committed during this sync. Try again — your local changes survive.'
+        )
+      }
+      throw err
+    }
+    progress?.('commit', 1, 1)
+
+    await writeSyncState(root, toUpload)
+  } finally {
+    release()
+    // One refresh for the whole batch — spec §Watcher interaction.
+    if (pullOutcome && pullOutcome.touchedAbsPaths.length > 0) {
+      await refreshNow(
+        root,
+        window,
+        pullOutcome.touchedAbsPaths.map((p) => ({ path: p, removed: false }))
       )
     }
-    throw err
   }
-  progress?.('commit', 1, 1)
 
-  await writeSyncState(root, toUpload)
-
-  const deleted = Object.keys(tombstones).filter(
-    (k) => !prev?.entries[k]?.deleted
+  const deleted = ops.filter(
+    (o) => o.kind === 'push-tombstone' || o.kind === 'pull-delete'
   ).length
 
-  return { uploaded, downloaded: 0, deleted, durationMs: Date.now() - start }
+  return {
+    uploaded,
+    downloaded: pullOutcome?.downloaded ?? 0,
+    deleted,
+    durationMs: Date.now() - start
+  }
 }
 
 async function readRemoteManifest(
@@ -140,26 +194,55 @@ async function readRemoteManifest(
   return { manifest, etag: got.etag }
 }
 
-interface UploadTarget {
-  absPath: string
-  hash: string
-}
-
-function collectUploads(
+async function saveRemoteLoserSidecar(
   root: string,
-  local: Manifest,
-  remoteHashes: Set<string>
-): UploadTarget[] {
-  const seen = new Set<string>()
-  const out: UploadTarget[] = []
-  for (const [relPath, entry] of Object.entries(local.entries)) {
-    if (entry.deleted) continue
-    if (remoteHashes.has(entry.hash)) continue
-    if (seen.has(entry.hash)) continue
-    seen.add(entry.hash)
-    out.push({ absPath: join(root, relPath), hash: entry.hash })
+  s3: S3Wrapper,
+  relPath: string,
+  entry: ManifestEntry
+): Promise<void> {
+  const tickTs = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(root, '.wikiview', 'conflicts', tickTs, relPath)
+  await fs.mkdir(dirname(dest), { recursive: true })
+
+  const res = await s3.raw.send(
+    new GetObjectCommand({ Bucket: s3.remote.bucket, Key: s3.contentKey(entry.hash) })
+  )
+  const body = res.Body as unknown
+  if (!body || typeof body !== 'object' || !(Symbol.asyncIterator in body)) {
+    throw new Error('Unexpected S3 body type while saving remote loser')
   }
-  return out
+
+  const hash = createHash('sha256')
+  const source = Readable.from(
+    (async function* (): AsyncGenerator<Buffer> {
+      for await (const chunk of body as AsyncIterable<Uint8Array>) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        hash.update(buf)
+        yield buf
+      }
+    })()
+  )
+  await pipeline(source, createWriteStream(dest))
+  if (hash.digest('hex') !== entry.hash) {
+    throw new Error(`Hash mismatch while saving remote loser for ${relPath}`)
+  }
+  const metaPath = dest + '.conflict.json'
+  await fs.writeFile(
+    metaPath,
+    JSON.stringify(
+      {
+        relPath,
+        reason: 'lww-loser',
+        side: 'remote',
+        hash: entry.hash,
+        mtime: entry.mtime,
+        capturedAt: new Date().toISOString()
+      },
+      null,
+      2
+    ),
+    'utf8'
+  )
 }
 
 // Test-connection helper: single cheap HEAD against the bucket's manifest
@@ -178,3 +261,6 @@ export async function testConnection(
     return { ok: false, error: msg }
   }
 }
+
+// Back-compat export — Phase 1 callers used this name.
+export const runUploadOnlyTick = runSyncTick

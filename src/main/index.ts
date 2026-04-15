@@ -127,7 +127,8 @@ async function openWorkspaceAt(root: string): Promise<Workspace> {
   await writeUserConfig({ lastWorkspace: normRoot })
   await initSyncForWorkspace({
     getActiveRoot: () => activeRoot,
-    getWindow: () => mainWindow
+    getWindow: () => mainWindow,
+    openWorkspace: openWorkspaceAt
   })
   return { root: normRoot, tree, name: meta.name, isNew }
 }
@@ -360,6 +361,19 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(
+    IpcChannels.dialogPickDirectory,
+    async (_event, args: { title?: string }): Promise<string | null> => {
+      if (!mainWindow) return null
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: args?.title ?? 'Select folder',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      if (result.canceled || result.filePaths.length === 0) return null
+      return result.filePaths[0]
+    }
+  )
+
+  ipcMain.handle(
     IpcChannels.dialogConfirm,
     async (
       _event,
@@ -389,7 +403,8 @@ app.whenReady().then(() => {
   registerIpc()
   registerSyncIpc({
     getActiveRoot: () => activeRoot,
-    getWindow: () => mainWindow
+    getWindow: () => mainWindow,
+    openWorkspace: openWorkspaceAt
   })
   handleProtocol(() => activeRoot)
   createWindow()

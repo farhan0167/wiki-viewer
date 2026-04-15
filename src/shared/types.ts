@@ -370,6 +370,12 @@ export interface SyncTestConnectionResult {
   error?: string
 }
 
+export interface SyncCloneArgs {
+  remote: SyncRemote
+  credentials: { accessKeyId: string; secretAccessKey: string }
+  targetDir: string
+}
+
 // ───────────────────────── IPC surface ─────────────────────────
 
 export interface WikiViewApi {
@@ -426,6 +432,8 @@ export interface WikiViewApi {
 
   dialog: {
     confirm(args: { title?: string; message: string; danger?: boolean }): Promise<boolean>
+    /** Native directory picker. Returns absolute path, or null if cancelled. */
+    pickDirectory(args?: { title?: string }): Promise<string | null>
   }
 
   schema: {
@@ -470,6 +478,11 @@ export interface WikiViewApi {
     setCredentials(creds: { accessKeyId: string; secretAccessKey: string }): Promise<void>
     hasCredentials(): Promise<boolean>
     testConnection(): Promise<SyncTestConnectionResult>
+    /** Used from the "Open from Remote" modal — no workspace is open yet. */
+    testConnectionDirect(
+      args: { remote: SyncRemote; credentials: { accessKeyId: string; secretAccessKey: string } }
+    ): Promise<SyncTestConnectionResult>
+    cloneFromRemote(args: SyncCloneArgs): Promise<OpenWorkspaceResult>
     syncNow(): Promise<SyncResult>
     getStatus(): Promise<SyncStatus>
     onStatus(listener: (status: SyncStatus) => void): () => void
@@ -509,6 +522,7 @@ export const IpcChannels = {
   fileWriteFrontmatter: 'wikiview:file.writeFrontmatter',
 
   dialogConfirm: 'wikiview:dialog.confirm',
+  dialogPickDirectory: 'wikiview:dialog.pickDirectory',
 
   schemaRead: 'wikiview:schema.read',
   schemaWrite: 'wikiview:schema.write',
@@ -533,6 +547,8 @@ export const IpcChannels = {
   syncHasCredentials: 'wikiview:sync.hasCredentials',
   syncTestConnection: 'wikiview:sync.testConnection',
   syncNow: 'wikiview:sync.now',
+  syncTestConnectionDirect: 'wikiview:sync.testConnectionDirect',
+  syncCloneFromRemote: 'wikiview:sync.cloneFromRemote',
   syncGetStatus: 'wikiview:sync.getStatus',
   syncStatusChanged: 'wikiview:sync.statusChanged'
 } as const
