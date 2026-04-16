@@ -212,6 +212,20 @@
   display: block;
 }
 
+/* ─── Mermaid expand ─── */
+.markdown-mermaid {
+  transition: width 0.2s ease, margin-left 0.2s ease;
+}
+.markdown-mermaid[data-expanded='true'] {
+  width: min(1100px, calc(100vw - 96px));
+  margin-left: 50%;
+  transform: translateX(-50%);
+}
+.markdown-mermaid[data-expanded='true'] svg {
+  max-width: 100%;
+  height: auto;
+}
+
 /* ─── Horizontal rule ─── */
 .markdown-body hr {
   border: none;

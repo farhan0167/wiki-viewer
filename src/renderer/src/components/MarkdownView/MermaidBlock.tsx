@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import mermaid from 'mermaid'
+import { Maximize2, Minimize2 } from 'lucide-react'
 
 let initialized = false
 let lastTheme: 'default' | 'dark' = 'default'
@@ -30,6 +31,7 @@ export function MermaidBlock({ id, source }: Props): ReactNode {
   const [error, setError] = useState<string | null>(null)
   const [svg, setSvg] = useState<string>('')
   const [themeVersion, setThemeVersion] = useState(0)
+  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     const root = document.documentElement
@@ -75,10 +77,24 @@ export function MermaidBlock({ id, source }: Props): ReactNode {
   }
 
   return (
-    <div
-      ref={hostRef}
-      className="markdown-mermaid my-4 flex justify-center overflow-x-auto"
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
+    <figure
+      className="markdown-mermaid group relative my-4"
+      data-expanded={expanded ? 'true' : undefined}
+    >
+      <div
+        ref={hostRef}
+        className="flex justify-center overflow-x-auto"
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-label={expanded ? 'Collapse diagram' : 'Expand diagram'}
+        title={expanded ? 'Collapse' : 'Expand'}
+        className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded border border-[var(--c-border)] bg-[var(--c-bg)] text-[var(--c-text-soft)] opacity-0 shadow-sm transition hover:text-[var(--c-text)] group-hover:opacity-100 focus:opacity-100"
+      >
+        {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+      </button>
+    </figure>
   )
 }
