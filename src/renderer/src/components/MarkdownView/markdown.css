@@ -239,3 +239,16 @@
   overflow-y: hidden;
   padding: 0.25rem 0;
 }
+
+/* ─── Find-in-document highlights ─── */
+.markdown-body mark[data-wv-find] {
+  background: var(--c-accent-soft);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.markdown-body mark[data-wv-find][data-wv-find-active] {
+  background: var(--c-accent);
+  color: var(--c-bg);
+  box-shadow: 0 0 0 1px var(--c-accent);
+}
