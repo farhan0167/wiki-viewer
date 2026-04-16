@@ -88,6 +88,14 @@ function NumberInput({
   )
 }
 
+// YAML parsers (js-yaml) convert unquoted ISO timestamps to Date objects.
+// Normalize to an ISO string so the <input> components can slice consistently.
+function toIsoString(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString()
+  if (typeof value === 'string') return value
+  return null
+}
+
 function DateInput({
   value,
   onChange
@@ -95,7 +103,8 @@ function DateInput({
   value: unknown
   onChange(v: unknown): void
 }): ReactNode {
-  const str = typeof value === 'string' ? value.slice(0, 10) : ''
+  const iso = toIsoString(value)
+  const str = iso ? iso.slice(0, 10) : ''
   return (
     <input
       type="date"
@@ -114,8 +123,8 @@ function DateTimeInput({
   onChange(v: unknown): void
 }): ReactNode {
   // HTML datetime-local expects "YYYY-MM-DDTHH:MM"; our stored values are ISO.
-  const str =
-    typeof value === 'string' && value.length >= 16 ? value.slice(0, 16) : ''
+  const iso = toIsoString(value)
+  const str = iso && iso.length >= 16 ? iso.slice(0, 16) : ''
   return (
     <input
       type="datetime-local"
