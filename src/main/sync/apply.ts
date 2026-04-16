@@ -123,7 +123,13 @@ export async function applyPulls(
       }
       try {
         setExpected(absTarget, 'deleted')
-        await shell.trashItem(absTarget)
+        try {
+          await shell.trashItem(absTarget)
+        } catch {
+          // shell.trashItem can fail in environments without a desktop trash
+          // (e.g. WSL2). Fall back to permanent deletion.
+          await fs.unlink(absTarget)
+        }
         touched.push(absTarget)
       } catch {
         // File already gone locally — safe to ignore.

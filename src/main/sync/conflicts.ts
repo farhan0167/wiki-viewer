@@ -106,5 +106,9 @@ export async function deleteConflictBatch(root: string, ts: string): Promise<voi
   if (rel.startsWith('..') || rel.includes(sep)) {
     throw new Error(`Refusing to delete outside conflicts dir: ${target}`)
   }
-  await shell.trashItem(target)
+  try {
+    await shell.trashItem(target)
+  } catch {
+    await fs.rm(target, { recursive: true, force: true })
+  }
 }
