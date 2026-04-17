@@ -17,6 +17,11 @@ import { ViewRenderer } from '../Views/ViewRenderer'
 import { EmbeddedDocument, MAX_EMBED_DEPTH } from './EmbeddedDocument'
 import { MermaidBlock } from './MermaidBlock'
 
+const COPY_ICON_SVG =
+  '<svg class="icon-copy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
+const CHECK_ICON_SVG =
+  '<svg class="icon-check" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+
 function rewriteUrls(html: string, docDir: string, workspaceRoot: string): string {
   if (!html) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -41,6 +46,21 @@ function rewriteUrls(html: string, docDir: string, workspaceRoot: string): strin
       a.setAttribute('href', resolved.protocolUrl)
       a.setAttribute('data-asset', '1')
     }
+  })
+
+  doc.querySelectorAll('pre').forEach((pre) => {
+    if (pre.parentElement?.classList.contains('code-block')) return
+    const wrapper = doc.createElement('div')
+    wrapper.className = 'code-block'
+    const btn = doc.createElement('button')
+    btn.type = 'button'
+    btn.className = 'code-copy-btn'
+    btn.setAttribute('data-copy', '1')
+    btn.setAttribute('aria-label', 'Copy code')
+    btn.innerHTML = COPY_ICON_SVG + CHECK_ICON_SVG
+    pre.parentNode?.insertBefore(wrapper, pre)
+    wrapper.appendChild(pre)
+    wrapper.appendChild(btn)
   })
 
   return doc.body.innerHTML
@@ -151,6 +171,21 @@ export function MarkdownPreview({
   }, [rawHtml, docDir, workspaceRoot])
 
   const handleClick = (e: React.MouseEvent): void => {
+    const copyBtn = (e.target as HTMLElement).closest(
+      'button[data-copy]'
+    ) as HTMLButtonElement | null
+    if (copyBtn) {
+      e.preventDefault()
+      e.stopPropagation()
+      const pre = copyBtn.parentElement?.querySelector('pre')
+      const text = pre?.textContent ?? ''
+      if (text) {
+        void navigator.clipboard.writeText(text)
+        copyBtn.setAttribute('data-copied', '1')
+        window.setTimeout(() => copyBtn.removeAttribute('data-copied'), 1200)
+      }
+      return
+    }
     const target = (e.target as HTMLElement).closest('a')
     if (!target) return
     const href = target.getAttribute('href') ?? ''

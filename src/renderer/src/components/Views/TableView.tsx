@@ -137,7 +137,7 @@ export function TableView({ def, rows, props, onDefChange, onOpen }: Props): Rea
   return (
     <div className="overflow-x-auto">
       <table
-        className="border-collapse text-[13px]"
+        className="border-collapse text-[clamp(13px,0.25vw_+_10.5px,16px)]"
         style={{ tableLayout: 'fixed', width: totalWidth }}
       >
         <colgroup>
@@ -146,7 +146,7 @@ export function TableView({ def, rows, props, onDefChange, onOpen }: Props): Rea
           ))}
         </colgroup>
         <thead>
-          <tr className="border-b border-[var(--c-border)] text-left text-[12px] font-medium text-[var(--c-text-muted)]">
+          <tr className="border-b border-[var(--c-border)] text-left text-[0.85em] font-medium text-[var(--c-text-muted)]">
             {columns.map((c, idx) => {
               const isDragging = dragCol === c.name
               const showLeftIndicator = dropSlot === idx && dragCol !== null
@@ -217,7 +217,7 @@ export function TableView({ def, rows, props, onDefChange, onOpen }: Props): Rea
             <tr>
               <td
                 colSpan={columns.length}
-                className="px-3 py-8 text-center text-[12.5px] text-[var(--c-text-soft)]"
+                className="px-3 py-8 text-center text-[0.9em] text-[var(--c-text-soft)]"
               >
                 No results
               </td>
