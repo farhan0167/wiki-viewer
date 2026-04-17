@@ -1,7 +1,7 @@
 import { promises as fs } from 'fs'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import type { ViewDefinition, ViewKind, ViewScope } from '@shared/types'
+import type { PropertyDef, Schema, ViewDefinition, ViewKind, ViewScope } from '@shared/types'
 import { assertInsideRoot } from './workspace'
 
 /** The canonical marker filename for a database directory. */
@@ -47,6 +47,49 @@ function normalizeScope(input: unknown): ViewScope | undefined {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+const PROPERTY_TYPES = new Set([
+  'string',
+  'number',
+  'date',
+  'datetime',
+  'checkbox',
+  'select',
+  'multiselect',
+  'url'
+])
+
+function normalizePropertyDef(v: unknown): PropertyDef | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  if (typeof o.name !== 'string' || typeof o.type !== 'string') return null
+  if (!PROPERTY_TYPES.has(o.type)) return null
+  const out: PropertyDef = { name: o.name, type: o.type as PropertyDef['type'] }
+  if (Array.isArray(o.options)) {
+    out.options = o.options.filter((s): s is string => typeof s === 'string')
+  }
+  if (o.hidden === true) out.hidden = true
+  return out
+}
+
+function normalizeColumnWidths(input: unknown): Record<string, number> | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (typeof v === 'number' && isFinite(v) && v >= 40) {
+      out[k] = Math.round(v)
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function normalizeSchema(input: unknown): Schema | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const props = (input as { properties?: unknown }).properties
+  if (!Array.isArray(props)) return undefined
+  const cleaned = props.map(normalizePropertyDef).filter((p): p is PropertyDef => p !== null)
+  return cleaned.length > 0 ? { properties: cleaned } : undefined
+}
+
 function normalize(input: unknown): ViewDefinition {
   const o = (input ?? {}) as Partial<ViewDefinition>
   const kind: ViewKind =
@@ -61,7 +104,9 @@ function normalize(input: unknown): ViewDefinition {
     filters: Array.isArray(o.filters) ? o.filters : undefined,
     sort: Array.isArray(o.sort) ? o.sort : undefined,
     groupBy: typeof o.groupBy === 'string' ? o.groupBy : undefined,
-    coverProperty: typeof o.coverProperty === 'string' ? o.coverProperty : undefined
+    coverProperty: typeof o.coverProperty === 'string' ? o.coverProperty : undefined,
+    schema: normalizeSchema(o.schema),
+    columnWidths: normalizeColumnWidths(o.columnWidths)
   }
 }
 
@@ -105,12 +150,20 @@ export function isViewFile(name: string): boolean {
 
 /** Peek a `.wvdb.json` file for its ViewKind, returning 'table' on failure. */
 export async function peekViewKind(path: string): Promise<ViewKind> {
+  return (await peekViewMeta(path)).kind
+}
+
+/** Peek a `.wvdb.json` for the fields needed to build a `DatabaseEntry`. */
+export async function peekViewMeta(
+  path: string
+): Promise<{ kind: ViewKind; schema?: Schema }> {
   try {
     const raw = await fs.readFile(path, 'utf8')
-    const o = JSON.parse(raw) as { kind?: unknown }
-    if (o.kind === 'board' || o.kind === 'list' || o.kind === 'gallery') return o.kind
+    const o = JSON.parse(raw) as { kind?: unknown; schema?: unknown }
+    const kind: ViewKind =
+      o.kind === 'board' || o.kind === 'list' || o.kind === 'gallery' ? o.kind : 'table'
+    return { kind, schema: normalizeSchema(o.schema) }
   } catch {
-    /* fall through */
+    return { kind: 'table' }
   }
-  return 'table'
 }

@@ -1,9 +1,18 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { RefreshCw } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Cloud,
+  CloudOff,
+  Loader2,
+  RefreshCw,
+  XCircle
+} from 'lucide-react'
 import { dirname } from '@renderer/lib/path'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useSyncStore } from '@renderer/stores/sync'
 import { flattenTree, type CreateRequest, type FlatRow } from './flatten'
 import { SidebarRow } from './SidebarRow'
 import { CreateRow } from './CreateRow'
@@ -20,15 +29,22 @@ interface MenuState {
 
 interface SidebarProps {
   onOpenProject?: () => void
+  onOpenSyncSettings?: () => void
 }
 
-export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
+export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}): ReactNode {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const expanded = useWorkspaceStore((s) => s.expanded)
   const selectedPath = useWorkspaceStore((s) => s.selectedPath)
   const toggleExpanded = useWorkspaceStore((s) => s.toggleExpanded)
   const setExpanded = useWorkspaceStore((s) => s.setExpanded)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
+  const goBack = useWorkspaceStore((s) => s.goBack)
+  const goForward = useWorkspaceStore((s) => s.goForward)
+  const canGoBack = useWorkspaceStore((s) => s.historyIndex > 0)
+  const canGoForward = useWorkspaceStore(
+    (s) => s.historyIndex >= 0 && s.historyIndex < s.history.length - 1
+  )
   const setError = useWorkspaceStore((s) => s.setError)
 
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -36,6 +52,7 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
   const [creating, setCreating] = useState<CreateRequest | null>(null)
   const [bundlePickerFor, setBundlePickerFor] = useState<Entry | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const syncStatus = useSyncStore((s) => s.status)
 
   const rows: FlatRow[] = useMemo(
     () => (workspace ? flattenTree(workspace.tree, expanded, creating) : []),
@@ -251,20 +268,58 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
       onContextMenu={(e) => handleContextMenu(e, null)}
     >
       <div className="flex items-center justify-between px-3 py-3">
-        <span className="truncate text-[12px] font-semibold text-[var(--c-text-muted)]">
-          {workspace.tree.name || 'Workspace'}
-        </span>
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            void handleRefresh()
-          }}
-          disabled={refreshing}
-          title="Refresh workspace"
-          className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-40"
-        >
-          <RefreshCw size={13} className={refreshing ? 'animate-spin' : undefined} />
-        </button>
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              goBack()
+            }}
+            disabled={!canGoBack}
+            title="Back (⌘[)"
+            className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ArrowLeft size={13} />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              goForward()
+            }}
+            disabled={!canGoForward}
+            title="Forward (⌘])"
+            className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ArrowRight size={13} />
+          </button>
+          <span className="ml-1 truncate text-[12px] font-semibold text-[var(--c-text-muted)]">
+            {workspace.tree.name || 'Workspace'}
+          </span>
+        </div>
+        <div className="flex items-center gap-0.5">
+          {onOpenSyncSettings && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpenSyncSettings()
+              }}
+              title={syncTitle(syncStatus)}
+              className={`rounded p-1 hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] ${syncToneClass(syncStatus.state)}`}
+            >
+              {renderSyncIcon(syncStatus.state)}
+            </button>
+          )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              void handleRefresh()
+            }}
+            disabled={refreshing}
+            title="Refresh workspace"
+            className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-40"
+          >
+            <RefreshCw size={13} className={refreshing ? 'animate-spin' : undefined} />
+          </button>
+        </div>
       </div>
       <div ref={parentRef} className="flex-1 overflow-auto">
         <div
@@ -353,4 +408,27 @@ export function Sidebar({ onOpenProject }: SidebarProps = {}): ReactNode {
       )}
     </aside>
   )
+}
+
+function renderSyncIcon(state: string): ReactNode {
+  if (state === 'syncing') return <Loader2 size={13} className="animate-spin" />
+  if (state === 'error') return <XCircle size={13} />
+  if (state === 'idle') return <Cloud size={13} />
+  return <CloudOff size={13} />
+}
+
+function syncToneClass(state: string): string {
+  if (state === 'error') return 'text-[var(--c-danger)]'
+  return 'text-[var(--c-text-soft)]'
+}
+
+function syncTitle(status: { state: string; lastSyncedAt: string | null; lastError: string | null }): string {
+  if (status.state === 'syncing') return 'Sync: syncing…'
+  if (status.state === 'error') return `Sync error: ${status.lastError ?? 'unknown'}`
+  if (status.state === 'idle') {
+    return status.lastSyncedAt
+      ? `Sync: last synced ${new Date(status.lastSyncedAt).toLocaleString()}`
+      : 'Sync: idle — open settings'
+  }
+  return 'Sync: disabled — open settings'
 }

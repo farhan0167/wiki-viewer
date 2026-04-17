@@ -12,6 +12,16 @@
   display: block;
 }
 
+.code-viewer .shiki,
+.code-viewer .shiki span {
+  color: var(--shiki-light) !important;
+  background-color: transparent !important;
+}
+.theme-dark .code-viewer .shiki,
+.theme-dark .code-viewer .shiki span {
+  color: var(--shiki-dark) !important;
+}
+
 .code-viewer-wrap pre.shiki,
 .code-viewer-wrap pre.shiki code {
   white-space: pre-wrap;

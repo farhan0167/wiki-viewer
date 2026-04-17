@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FolderOpen } from 'lucide-react'
+import { CloudDownload, FolderOpen } from 'lucide-react'
 import { dirname } from './lib/path'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSchemaStore } from './stores/schema'
 import { useIndexStore } from './stores/index'
 import { useLinksStore } from './stores/links'
 import { useSettingsStore, wireSystemThemeListener } from './stores/settings'
+import { useSyncStore } from './stores/sync'
 import { Sidebar } from './components/Sidebar/Sidebar'
 import { DocumentPane } from './components/DocumentPane/DocumentPane'
 import { AssetPane } from './components/AssetPane/AssetPane'
 import { DatabasePane } from './components/DatabasePane/DatabasePane'
 import { CommandPalette } from './components/CommandPalette/CommandPalette'
+import { SyncSettings } from './components/SyncSettings/SyncSettings'
+import { CloneFromRemote } from './components/CloneFromRemote/CloneFromRemote'
+import { ProjectNamePrompt } from './components/ProjectNamePrompt/ProjectNamePrompt'
 import { findDocumentByFilePath, findEntryByPath } from './lib/tree'
 
 function App(): React.JSX.Element {
@@ -19,8 +23,11 @@ function App(): React.JSX.Element {
   const error = useWorkspaceStore((s) => s.error)
   const setWorkspace = useWorkspaceStore((s) => s.setWorkspace)
   const setTree = useWorkspaceStore((s) => s.setTree)
+  const setWorkspaceName = useWorkspaceStore((s) => s.setName)
   const setError = useWorkspaceStore((s) => s.setError)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
+  const goBack = useWorkspaceStore((s) => s.goBack)
+  const goForward = useWorkspaceStore((s) => s.goForward)
   const loadSchema = useSchemaStore((s) => s.load)
   const loadIndex = useIndexStore((s) => s.load)
   const setIndex = useIndexStore((s) => s.setDocuments)
@@ -28,9 +35,13 @@ function App(): React.JSX.Element {
   const applyLinks = useLinksStore((s) => s.apply)
   const loadSettings = useSettingsStore((s) => s.load)
   const themePref = useSettingsStore((s) => s.settings.theme)
+  const loadSync = useSyncStore((s) => s.load)
+  const setSyncStatus = useSyncStore((s) => s.setStatus)
 
   const [externalChangeToken, setExternalChangeToken] = useState(0)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [syncSettingsOpen, setSyncSettingsOpen] = useState(false)
+  const [cloneOpen, setCloneOpen] = useState(false)
 
   useEffect(() => {
     void loadSettings()
@@ -56,7 +67,12 @@ function App(): React.JSX.Element {
     void loadSchema()
     void loadIndex()
     void loadLinks()
-  }, [workspace, loadSchema, loadIndex, loadLinks])
+    void loadSync()
+  }, [workspace, loadSchema, loadIndex, loadLinks, loadSync])
+
+  useEffect(() => {
+    return window.api.sync.onStatus(setSyncStatus)
+  }, [setSyncStatus])
 
   useEffect(() => {
     if (!workspace) return
@@ -87,11 +103,35 @@ function App(): React.JSX.Element {
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPaletteOpen((p) => !p)
+        return
+      }
+      if (mod && e.key === '[') {
+        e.preventDefault()
+        goBack()
+        return
+      }
+      if (mod && e.key === ']') {
+        e.preventDefault()
+        goForward()
+        return
+      }
+    }
+    const onMouse = (e: MouseEvent): void => {
+      if (e.button === 3) {
+        e.preventDefault()
+        goBack()
+      } else if (e.button === 4) {
+        e.preventDefault()
+        goForward()
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
+  }, [goBack, goForward])
 
   const handleOpen = async (): Promise<void> => {
     try {
@@ -141,7 +181,10 @@ function App(): React.JSX.Element {
     <div className="flex h-full w-full bg-[var(--c-bg)] text-[var(--c-text)]">
       {workspace ? (
         <>
-          <Sidebar onOpenProject={handleOpen} />
+          <Sidebar
+            onOpenProject={handleOpen}
+            onOpenSyncSettings={() => setSyncSettingsOpen(true)}
+          />
           <main className="flex min-w-0 flex-1 flex-col">
             <div className="flex-1 overflow-hidden">
               {viewTarget?.kind === 'markdown' ? (
@@ -190,6 +233,33 @@ function App(): React.JSX.Element {
                 navigateToPath(p)
                 setPaletteOpen(false)
               }}
+              onOpenSyncSettings={() => {
+                setPaletteOpen(false)
+                setSyncSettingsOpen(true)
+              }}
+              onOpenCloneFromRemote={() => {
+                setPaletteOpen(false)
+                setCloneOpen(true)
+              }}
+            />
+          )}
+          {syncSettingsOpen && <SyncSettings onClose={() => setSyncSettingsOpen(false)} />}
+          {cloneOpen && (
+            <CloneFromRemote
+              onClose={() => setCloneOpen(false)}
+              onOpened={(ws) => {
+                setCloneOpen(false)
+                setWorkspace(ws)
+              }}
+            />
+          )}
+          {workspace.isNew && (
+            <ProjectNamePrompt
+              defaultName={workspace.name}
+              onSubmit={async (name) => {
+                const res = await window.api.workspace.setName(name)
+                setWorkspaceName(res.name)
+              }}
             />
           )}
         </>
@@ -201,16 +271,33 @@ function App(): React.JSX.Element {
           <p className="text-[14px] text-[var(--c-text-muted)]">
             A local-first Notion for your markdown files.
           </p>
-          <button
-            onClick={handleOpen}
-            className="inline-flex items-center gap-2 rounded-md bg-[var(--c-accent)] px-4 py-2 text-[13.5px] font-medium text-white shadow-sm hover:brightness-110"
-          >
-            <FolderOpen size={16} /> Open project
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleOpen}
+              className="inline-flex items-center gap-2 rounded-md bg-[var(--c-accent)] px-4 py-2 text-[13.5px] font-medium text-white shadow-sm hover:brightness-110"
+            >
+              <FolderOpen size={16} /> Open project
+            </button>
+            <button
+              onClick={() => setCloneOpen(true)}
+              className="inline-flex items-center gap-2 rounded-md border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-4 py-2 text-[13.5px] font-medium text-[var(--c-text)] hover:bg-[var(--c-bg-hover)]"
+            >
+              <CloudDownload size={16} /> Open from remote
+            </button>
+          </div>
           {error && (
             <code className="rounded bg-[var(--c-bg-muted)] px-3 py-1 text-[12px] text-[var(--c-danger)]">
               {error}
             </code>
+          )}
+          {cloneOpen && (
+            <CloneFromRemote
+              onClose={() => setCloneOpen(false)}
+              onOpened={(ws) => {
+                setCloneOpen(false)
+                setWorkspace(ws)
+              }}
+            />
           )}
         </div>
       )}

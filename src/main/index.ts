@@ -52,6 +52,8 @@ function invertForBroadcast(
 }
 import { readView, writeView } from './views'
 import { readSettings, writeSettings } from './settings'
+import { registerSyncIpc, initSyncForWorkspace } from './sync'
+import { loadOrInitWorkspaceMeta, setWorkspaceName } from './sync/config'
 
 registerSchemesAsPrivileged()
 
@@ -120,9 +122,15 @@ async function openWorkspaceAt(root: string): Promise<Workspace> {
   activeRoot = normRoot
   const tree = await buildTree(normRoot)
   await buildIndex(normRoot)
+  const { meta, isNew } = await loadOrInitWorkspaceMeta(normRoot)
   if (mainWindow) watchWorkspace(normRoot, mainWindow)
   await writeUserConfig({ lastWorkspace: normRoot })
-  return { root: normRoot, tree }
+  await initSyncForWorkspace({
+    getActiveRoot: () => activeRoot,
+    getWindow: () => mainWindow,
+    openWorkspace: openWorkspaceAt
+  })
+  return { root: normRoot, tree, name: meta.name, isNew }
 }
 
 function registerIpc(): void {
@@ -190,6 +198,12 @@ function registerIpc(): void {
 
   ipcMain.handle(IpcChannels.workspaceUnwatch, async (_event, root: string) => {
     await unwatchWorkspace(root)
+  })
+
+  ipcMain.handle(IpcChannels.workspaceSetName, async (_event, name: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    const meta = await setWorkspaceName(activeRoot, name)
+    return { name: meta.name }
   })
 
   ipcMain.handle(IpcChannels.entryCreate, async (_event, args: CreateEntryArgs) => {
@@ -347,6 +361,19 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(
+    IpcChannels.dialogPickDirectory,
+    async (_event, args: { title?: string }): Promise<string | null> => {
+      if (!mainWindow) return null
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: args?.title ?? 'Select folder',
+        properties: ['openDirectory', 'createDirectory']
+      })
+      if (result.canceled || result.filePaths.length === 0) return null
+      return result.filePaths[0]
+    }
+  )
+
+  ipcMain.handle(
     IpcChannels.dialogConfirm,
     async (
       _event,
@@ -374,6 +401,11 @@ app.whenReady().then(() => {
   })
 
   registerIpc()
+  registerSyncIpc({
+    getActiveRoot: () => activeRoot,
+    getWindow: () => mainWindow,
+    openWorkspace: openWorkspaceAt
+  })
   handleProtocol(() => activeRoot)
   createWindow()
 

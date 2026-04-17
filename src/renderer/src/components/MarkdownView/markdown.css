@@ -97,21 +97,21 @@
   height: 1em;
 }
 
-/* Task list items: hide bullet, align checkbox with text (Notion-style). */
+/* Task list items: checkbox sits in the gutter so nested blocks flow below text. */
 .markdown-body ul.contains-task-list {
   list-style: none;
   padding-left: 0.25em;
 }
 .markdown-body li.task-list-item {
   list-style: none;
-  display: flex;
-  align-items: baseline;
-  gap: 0.4em;
+  position: relative;
+  padding-left: 1.6em;
 }
 .markdown-body li.task-list-item > input[type='checkbox'] {
+  position: absolute;
+  left: 0.2em;
+  top: 0.35em;
   margin: 0;
-  transform: translateY(0.15em);
-  flex-shrink: 0;
 }
 
 /* ─── Links ─── */
@@ -173,6 +173,51 @@
   background: var(--c-bg-muted) !important;
 }
 
+/* ─── Copy-to-clipboard button (code blocks) ─── */
+.markdown-body .code-block {
+  position: relative;
+}
+.markdown-body .code-copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 6px;
+  background: var(--c-bg);
+  color: var(--c-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.markdown-body .code-block:hover .code-copy-btn,
+.markdown-body .code-copy-btn:focus-visible {
+  opacity: 1;
+}
+.markdown-body .code-copy-btn:hover {
+  color: var(--c-text);
+  background: var(--c-bg-hover);
+}
+.markdown-body .code-copy-btn .icon-check {
+  display: none;
+}
+.markdown-body .code-copy-btn[data-copied] {
+  color: #22c55e;
+  border-color: #22c55e;
+  opacity: 1;
+}
+.markdown-body .code-copy-btn[data-copied] .icon-copy {
+  display: none;
+}
+.markdown-body .code-copy-btn[data-copied] .icon-check {
+  display: inline;
+}
+
 /* ─── Blockquote (Notion-style "callout" bar) ─── */
 .markdown-body blockquote {
   margin: 0;
@@ -212,6 +257,20 @@
   display: block;
 }
 
+/* ─── Mermaid expand ─── */
+.markdown-mermaid {
+  transition: width 0.2s ease, margin-left 0.2s ease;
+}
+.markdown-mermaid[data-expanded='true'] {
+  width: min(1100px, calc(100vw - 96px));
+  margin-left: 50%;
+  transform: translateX(-50%);
+}
+.markdown-mermaid[data-expanded='true'] svg {
+  max-width: 100%;
+  height: auto;
+}
+
 /* ─── Horizontal rule ─── */
 .markdown-body hr {
   border: none;
@@ -224,4 +283,17 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.25rem 0;
+}
+
+/* ─── Find-in-document highlights ─── */
+.markdown-body mark[data-wv-find] {
+  background: var(--c-accent-soft);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.markdown-body mark[data-wv-find][data-wv-find-active] {
+  background: var(--c-accent);
+  color: var(--c-bg);
+  box-shadow: 0 0 0 1px var(--c-accent);
 }

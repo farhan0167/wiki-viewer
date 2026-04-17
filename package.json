@@ -21,9 +21,11 @@
     "build:linux": "electron-vite build && electron-builder --linux"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1030.0",
     "@codemirror/commands": "^6.10.3",
     "@codemirror/lang-markdown": "^6.5.0",
     "@codemirror/language": "^6.12.3",
+    "@codemirror/search": "^6.6.0",
     "@codemirror/state": "^6.6.0",
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.41.0",
@@ -34,9 +36,11 @@
     "chokidar": "^5.0.0",
     "codemirror": "^6.0.2",
     "gray-matter": "^4.0.3",
+    "ignore": "^7.0.5",
     "js-yaml": "^4.1.1",
     "katex": "^0.16.45",
     "lucide-react": "^1.8.0",
+    "mermaid": "^11.14.0",
     "pdfjs-dist": "^5.4.296",
     "react-pdf": "^10.4.1",
     "rehype-katex": "^7.0.1",

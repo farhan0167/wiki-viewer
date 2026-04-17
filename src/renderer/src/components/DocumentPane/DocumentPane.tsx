@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Eye, Pencil, Columns2, List } from 'lucide-react'
-import { MarkdownEditor } from '../Editor/MarkdownEditor'
+import { MarkdownEditor, type MarkdownEditorHandle } from '../Editor/MarkdownEditor'
 import { MarkdownPreview } from '../MarkdownView/MarkdownPreview'
 import { PropertiesPanel } from '../Properties/PropertiesPanel'
 import { Outline } from './Outline'
 import { Backlinks, BrokenLinksStrip } from './Backlinks'
+import { PreviewFindBar } from './PreviewFindBar'
 
 type Mode = 'preview' | 'source' | 'split'
 
@@ -37,6 +38,9 @@ export function DocumentPane({
   const [conflict, setConflict] = useState<{ newDiskBody: string } | null>(null)
   // Stable key for CodeMirror — bumped on reload to force a re-init.
   const [resetKey, setResetKey] = useState(0)
+  const [findOpen, setFindOpen] = useState(false)
+  const editorRef = useRef<MarkdownEditorHandle>(null)
+  const previewContentRef = useRef<HTMLDivElement>(null)
 
   const dirty = body !== diskBody
 
@@ -70,6 +74,33 @@ export function DocumentPane({
   useEffect(() => {
     void reload(filePath)
   }, [filePath, reload])
+
+  // Reset find state when switching files.
+  useEffect(() => {
+    setFindOpen(false)
+  }, [filePath])
+
+  // Ctrl/Cmd+F: route to CodeMirror's panel when focus is in the editor,
+  // otherwise open the preview find bar. In `source` mode, always forward to CM.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.key === 'f' || e.key === 'F') || !(e.ctrlKey || e.metaKey)) return
+      if (e.shiftKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      const inEditor = !!target?.closest('.cm-editor')
+      if (mode === 'source' || (mode === 'split' && inEditor)) {
+        e.preventDefault()
+        editorRef.current?.openFind()
+        return
+      }
+      if (mode === 'preview' || mode === 'split') {
+        e.preventDefault()
+        setFindOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode])
 
   // React to filesystem changes from the watcher.
   const lastSeenToken = useRef(externalChangeToken)
@@ -207,41 +238,54 @@ export function DocumentPane({
       <div className="flex flex-1 overflow-hidden">
         {mode !== 'source' && (
           <div
-            className={`relative flex min-w-0 ${mode === 'split' ? 'flex-1 border-r border-[var(--c-border)]' : 'flex-1'}`}
+            className={`relative flex min-w-0 flex-col ${mode === 'split' ? 'flex-1 border-r border-[var(--c-border)]' : 'flex-1'}`}
           >
-            <div
-              ref={setPreviewScrollEl}
-              className="flex-1 overflow-auto"
-            >
-              <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
-                <TitleInput value={title} onChange={updateTitle} />
-                <div className="mt-10">
-                  <PropertiesPanel
-                    frontmatter={frontmatter}
-                    onChange={(next) => void saveFrontmatter(next)}
-                  />
-                </div>
-                <Backlinks filePath={filePath} onNavigate={onNavigate} />
-              </div>
-              <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
-                <MarkdownPreview
-                  body={body}
-                  docDir={docDir}
-                  workspaceRoot={workspaceRoot}
-                  onNavigate={onNavigate}
-                />
-              </div>
-            </div>
-            {outlineOpen && mode === 'preview' && (
-              <aside className="w-[240px] shrink-0 overflow-auto border-l border-[var(--c-border)] pl-2">
-                <Outline body={body} scrollContainer={previewScrollEl} />
-              </aside>
+            {findOpen && (
+              <PreviewFindBar
+                rootRef={previewContentRef}
+                contentVersion={resetKey}
+                onClose={() => setFindOpen(false)}
+              />
             )}
+            <div className="flex min-h-0 flex-1">
+              <div
+                ref={setPreviewScrollEl}
+                className="flex-1 overflow-auto"
+              >
+                <div ref={previewContentRef}>
+                  <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
+                    <TitleInput value={title} onChange={updateTitle} />
+                    <div className="mt-10">
+                      <PropertiesPanel
+                        frontmatter={frontmatter}
+                        onChange={(next) => void saveFrontmatter(next)}
+                        filePath={filePath}
+                      />
+                    </div>
+                    <Backlinks filePath={filePath} onNavigate={onNavigate} />
+                  </div>
+                  <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
+                    <MarkdownPreview
+                      body={body}
+                      docDir={docDir}
+                      workspaceRoot={workspaceRoot}
+                      onNavigate={onNavigate}
+                    />
+                  </div>
+                </div>
+              </div>
+              {outlineOpen && mode === 'preview' && (
+                <aside className="w-[240px] shrink-0 overflow-auto border-l border-[var(--c-border)] pl-2">
+                  <Outline body={body} scrollContainer={previewScrollEl} />
+                </aside>
+              )}
+            </div>
           </div>
         )}
         {mode !== 'preview' && (
           <div className="flex flex-1 flex-col">
             <MarkdownEditor
+              ref={editorRef}
               initialBody={body}
               resetKey={`${filePath}:${resetKey}`}
               onChange={setBody}

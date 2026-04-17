@@ -49,6 +49,8 @@ export interface DatabaseEntry extends EntryBase {
   viewPath: string
   /** ViewKind derived from the marker file. */
   viewKind: ViewKind
+  /** Per-database schema override from `.wvdb.json`. Merged on top of the global schema. */
+  schema?: Schema
   /** Markdown children, same rules as a folder. */
   children: Entry[]
 }
@@ -66,6 +68,10 @@ export interface Workspace {
   root: string
   /** The root tree. Root is a synthetic FolderEntry whose `path` === `root`. */
   tree: FolderEntry
+  /** Display name for the project. Defaults to basename of `root` on first open. */
+  name: string
+  /** True when `.wikiview/workspace.json` was just created this open — renderer should prompt for a name. */
+  isNew: boolean
 }
 
 export interface OpenWorkspaceResult {
@@ -291,6 +297,11 @@ export interface ViewDefinition {
   groupBy?: string
   /** Property holding the cover image path for gallery cards. */
   coverProperty?: string
+  /** Database-scoped schema. When present, overrides the global schema by property name
+   *  for docs inside this database. Base properties are never overridden. */
+  schema?: Schema
+  /** Table-view column widths in pixels, keyed by property name. Clamped to a 60px minimum. */
+  columnWidths?: Record<string, number>
 }
 
 // ───────────────────────── Settings (M10) ─────────────────────────
@@ -302,6 +313,129 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = { theme: 'system' }
+
+// ───────────────────────── Sync (S3) ─────────────────────────
+
+export interface SyncRemote {
+  provider: 's3'
+  endpoint: string
+  region: string
+  bucket: string
+  /** Key prefix within the bucket. Trailing slash optional; normalized server-side. */
+  prefix: string
+}
+
+export type SyncInterval = 'manual' | '30s' | '2m' | '5m' | '15m' | '1h'
+
+export interface SyncSizeLimits {
+  /** Files at or above this size are still synced but reported as warnings. */
+  warnBytes: number
+  /** Files at or above this size are hard-skipped (not uploaded, not tombstoned). */
+  hardSkipBytes: number
+}
+
+export interface SyncConfig {
+  enabled: boolean
+  interval: SyncInterval
+  remote: SyncRemote
+  /** Optional per-file size caps; defaults to 50MB warn / 500MB skip. */
+  sizeLimits?: SyncSizeLimits
+  /** Override for `updatedBy` stamped on manifests; defaults to OS hostname. */
+  deviceName?: string
+}
+
+export interface ManifestEntry {
+  /** sha256 of file contents, hex. */
+  hash: string
+  size: number
+  /** ISO 8601 local mtime at upload time. */
+  mtime: string
+  deleted?: true
+  deletedAt?: string
+}
+
+export interface Manifest {
+  version: 1
+  workspaceId: string
+  updatedAt: string
+  updatedBy: string
+  /** Key: POSIX relative path from workspace root. */
+  entries: Record<string, ManifestEntry>
+}
+
+export type SyncState = 'disabled' | 'idle' | 'syncing' | 'error'
+
+export interface SyncStatus {
+  state: SyncState
+  lastSyncedAt: string | null
+  lastError: string | null
+  inFlight?: {
+    phase: 'manifest' | 'download' | 'upload' | 'commit'
+    done: number
+    total: number
+    /** Bytes transferred so far during this phase (download + upload only). */
+    bytes?: number
+  }
+}
+
+export interface SyncResult {
+  uploaded: number
+  downloaded: number
+  deleted: number
+  durationMs: number
+  /** Files that exceeded `sizeLimits.hardSkipBytes` and were omitted. */
+  skipped?: Array<{ relPath: string; size: number }>
+  /** Files above `sizeLimits.warnBytes` but still synced. */
+  warned?: Array<{ relPath: string; size: number }>
+}
+
+export interface SyncGcResult {
+  /** Total objects under `prefix/files/` at scan time. */
+  scanned: number
+  /** Objects referenced by the manifest (including tombstones). */
+  referenced: number
+  /** Deleted orphans older than the safety window. */
+  deleted: number
+  /** Orphans present but skipped because they were within the safety window. */
+  tooYoung: number
+  durationMs: number
+}
+
+export interface SyncTestConnectionResult {
+  ok: boolean
+  error?: string
+}
+
+export interface SyncCloneArgs {
+  remote: SyncRemote
+  credentials: { accessKeyId: string; secretAccessKey: string }
+  targetDir: string
+}
+
+/** Returned by `sync.probeFirstSync()` — drives the enable-on-existing modal. */
+export interface SyncFirstSyncProbe {
+  hasLocalState: boolean
+  remoteExists: boolean
+  remoteEntryCount: number
+}
+
+/** One conflict-artifact batch produced by a sync tick. */
+export interface SyncConflictBatch {
+  /** Timestamp folder name under `.wikiview/conflicts/`. */
+  ts: string
+  /** Absolute path to the batch folder. */
+  path: string
+  /** Entries inside, with parsed `.conflict.json` metadata when present. */
+  entries: Array<{
+    relPath: string
+    absPath: string
+    reason?: string
+    side?: 'local' | 'remote'
+    hash?: string
+    mtime?: string
+    capturedAt?: string
+  }>
+}
 
 // ───────────────────────── IPC surface ─────────────────────────
 
@@ -321,6 +455,8 @@ export interface WikiViewApi {
     unwatch(root: string): Promise<void>
     /** Subscribe to tree-change events. Returns an unsubscribe fn. */
     onChange(listener: (event: WorkspaceChangeEvent) => void): () => void
+    /** Set the active workspace's display name (persisted in `.wikiview/workspace.json`). */
+    setName(name: string): Promise<{ name: string }>
   }
 
   entry: {
@@ -357,6 +493,8 @@ export interface WikiViewApi {
 
   dialog: {
     confirm(args: { title?: string; message: string; danger?: boolean }): Promise<boolean>
+    /** Native directory picker. Returns absolute path, or null if cancelled. */
+    pickDirectory(args?: { title?: string }): Promise<string | null>
   }
 
   schema: {
@@ -394,6 +532,35 @@ export interface WikiViewApi {
     read(): Promise<AppSettings>
     write(next: AppSettings): Promise<AppSettings>
   }
+
+  sync: {
+    getConfig(): Promise<SyncConfig | null>
+    setConfig(config: SyncConfig): Promise<void>
+    setCredentials(creds: { accessKeyId: string; secretAccessKey: string }): Promise<void>
+    hasCredentials(): Promise<boolean>
+    testConnection(): Promise<SyncTestConnectionResult>
+    /** Used from the "Open from Remote" modal — no workspace is open yet. */
+    testConnectionDirect(
+      args: { remote: SyncRemote; credentials: { accessKeyId: string; secretAccessKey: string } }
+    ): Promise<SyncTestConnectionResult>
+    cloneFromRemote(args: SyncCloneArgs): Promise<OpenWorkspaceResult>
+    syncNow(): Promise<SyncResult>
+    /** Probe remote manifest + local state. Used to decide whether to
+     *  show the Adopt/Replace modal on first sync with an existing remote. */
+    probeFirstSync(): Promise<SyncFirstSyncProbe>
+    /** Treat local as authoritative: upload every local body, tombstone
+     *  remote-only paths, commit. */
+    replaceRemote(): Promise<SyncResult>
+    /** Enumerate `.wikiview/conflicts/<ts>/` batches for the active workspace. */
+    listConflicts(): Promise<SyncConflictBatch[]>
+    /** Trash a single conflict batch folder. */
+    deleteConflictBatch(ts: string): Promise<void>
+    /** Delete orphan objects under `prefix/files/` older than the safety
+     *  window (default 7 days). Safe to run while sync is idle. */
+    runOrphanGc(args?: { safetyWindowDays?: number }): Promise<SyncGcResult>
+    getStatus(): Promise<SyncStatus>
+    onStatus(listener: (status: SyncStatus) => void): () => void
+  }
 }
 
 export interface PingResult {
@@ -411,6 +578,7 @@ export const IpcChannels = {
   workspaceWatch: 'wikiview:workspace.watch',
   workspaceUnwatch: 'wikiview:workspace.unwatch',
   workspaceChanged: 'wikiview:workspace.changed',
+  workspaceSetName: 'wikiview:workspace.setName',
 
   entryCreate: 'wikiview:entry.create',
   entryRename: 'wikiview:entry.rename',
@@ -428,6 +596,7 @@ export const IpcChannels = {
   fileWriteFrontmatter: 'wikiview:file.writeFrontmatter',
 
   dialogConfirm: 'wikiview:dialog.confirm',
+  dialogPickDirectory: 'wikiview:dialog.pickDirectory',
 
   schemaRead: 'wikiview:schema.read',
   schemaWrite: 'wikiview:schema.write',
@@ -444,7 +613,23 @@ export const IpcChannels = {
   viewWrite: 'wikiview:view.write',
 
   settingsRead: 'wikiview:settings.read',
-  settingsWrite: 'wikiview:settings.write'
+  settingsWrite: 'wikiview:settings.write',
+
+  syncGetConfig: 'wikiview:sync.getConfig',
+  syncSetConfig: 'wikiview:sync.setConfig',
+  syncSetCredentials: 'wikiview:sync.setCredentials',
+  syncHasCredentials: 'wikiview:sync.hasCredentials',
+  syncTestConnection: 'wikiview:sync.testConnection',
+  syncNow: 'wikiview:sync.now',
+  syncTestConnectionDirect: 'wikiview:sync.testConnectionDirect',
+  syncCloneFromRemote: 'wikiview:sync.cloneFromRemote',
+  syncProbeFirstSync: 'wikiview:sync.probeFirstSync',
+  syncReplaceRemote: 'wikiview:sync.replaceRemote',
+  syncListConflicts: 'wikiview:sync.listConflicts',
+  syncDeleteConflictBatch: 'wikiview:sync.deleteConflictBatch',
+  syncRunOrphanGc: 'wikiview:sync.runOrphanGc',
+  syncGetStatus: 'wikiview:sync.getStatus',
+  syncStatusChanged: 'wikiview:sync.statusChanged'
 } as const
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

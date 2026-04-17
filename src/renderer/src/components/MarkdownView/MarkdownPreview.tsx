@@ -11,9 +11,16 @@ import {
   extractEmbeds,
   type EmbedExtract
 } from '@renderer/lib/transclusion'
+import { extractMermaid, type MermaidExtract } from '@renderer/lib/mermaidBlocks'
 import { useIndexStore } from '@renderer/stores/index'
 import { ViewRenderer } from '../Views/ViewRenderer'
 import { EmbeddedDocument, MAX_EMBED_DEPTH } from './EmbeddedDocument'
+import { MermaidBlock } from './MermaidBlock'
+
+const COPY_ICON_SVG =
+  '<svg class="icon-copy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
+const CHECK_ICON_SVG =
+  '<svg class="icon-check" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
 
 function rewriteUrls(html: string, docDir: string, workspaceRoot: string): string {
   if (!html) return html
@@ -41,6 +48,21 @@ function rewriteUrls(html: string, docDir: string, workspaceRoot: string): strin
     }
   })
 
+  doc.querySelectorAll('pre').forEach((pre) => {
+    if (pre.parentElement?.classList.contains('code-block')) return
+    const wrapper = doc.createElement('div')
+    wrapper.className = 'code-block'
+    const btn = doc.createElement('button')
+    btn.type = 'button'
+    btn.className = 'code-copy-btn'
+    btn.setAttribute('data-copy', '1')
+    btn.setAttribute('aria-label', 'Copy code')
+    btn.innerHTML = COPY_ICON_SVG + CHECK_ICON_SVG
+    pre.parentNode?.insertBefore(wrapper, pre)
+    wrapper.appendChild(pre)
+    wrapper.appendChild(btn)
+  })
+
   return doc.body.innerHTML
 }
 
@@ -52,9 +74,17 @@ type Segment =
   | { type: 'html'; html: string }
   | { type: 'view'; id: string }
   | { type: 'embed'; id: string }
+  | { type: 'mermaid'; id: string }
 
 const COMBINED_RE =
-  /<p>\s*%%WIKIVIEW-(VIEW|EMBED):(wv-(?:view|embed)-\d+)%%\s*<\/p>|%%WIKIVIEW-(VIEW|EMBED):(wv-(?:view|embed)-\d+)%%/g
+  /<p>\s*%%WIKIVIEW-(VIEW|EMBED|MERMAID):(wv-(?:view|embed|mermaid)-\d+)%%\s*<\/p>|%%WIKIVIEW-(VIEW|EMBED|MERMAID):(wv-(?:view|embed|mermaid)-\d+)%%/g
+
+function kindToType(raw: string): 'view' | 'embed' | 'mermaid' {
+  const k = raw.toLowerCase()
+  if (k === 'view') return 'view'
+  if (k === 'mermaid') return 'mermaid'
+  return 'embed'
+}
 
 function splitSegments(html: string): Segment[] {
   const out: Segment[] = []
@@ -64,9 +94,9 @@ function splitSegments(html: string): Segment[] {
     if (idx > last) {
       out.push({ type: 'html', html: html.slice(last, idx) })
     }
-    const kind = (match[1] || match[3]).toLowerCase()
+    const kind = match[1] || match[3]
     const id = match[2] || match[4]
-    out.push({ type: kind === 'view' ? 'view' : 'embed', id })
+    out.push({ type: kindToType(kind), id })
     last = idx + match[0].length
   }
   if (last < html.length) {
@@ -95,6 +125,7 @@ export function MarkdownPreview({
   const [error, setError] = useState<string | null>(null)
   const [embeddedViews, setEmbeddedViews] = useState<EmbeddedViewExtract['views']>([])
   const [embeds, setEmbeds] = useState<EmbedExtract['embeds']>([])
+  const [mermaidBlocks, setMermaidBlocks] = useState<MermaidExtract['blocks']>([])
   const documents = useIndexStore((s) => s.documents)
 
   const currentDocPath = useMemo(() => docDir + '/_.md', [docDir])
@@ -115,10 +146,12 @@ export function MarkdownPreview({
     setError(null)
     void (async () => {
       try {
-        const viewExtract = extractEmbeddedViews(body)
+        const mermaidExtract = extractMermaid(body)
+        const viewExtract = extractEmbeddedViews(mermaidExtract.body)
         const embedExtract = extractEmbeds(viewExtract.body, currentDocPath, documents)
         const rendered = await renderMarkdown(embedExtract.body)
         if (!cancelled) {
+          setMermaidBlocks(mermaidExtract.blocks)
           setEmbeddedViews(viewExtract.views)
           setEmbeds(embedExtract.embeds)
           setRawHtml(rendered)
@@ -138,6 +171,21 @@ export function MarkdownPreview({
   }, [rawHtml, docDir, workspaceRoot])
 
   const handleClick = (e: React.MouseEvent): void => {
+    const copyBtn = (e.target as HTMLElement).closest(
+      'button[data-copy]'
+    ) as HTMLButtonElement | null
+    if (copyBtn) {
+      e.preventDefault()
+      e.stopPropagation()
+      const pre = copyBtn.parentElement?.querySelector('pre')
+      const text = pre?.textContent ?? ''
+      if (text) {
+        void navigator.clipboard.writeText(text)
+        copyBtn.setAttribute('data-copied', '1')
+        window.setTimeout(() => copyBtn.removeAttribute('data-copied'), 1200)
+      }
+      return
+    }
     const target = (e.target as HTMLElement).closest('a')
     if (!target) return
     const href = target.getAttribute('href') ?? ''
@@ -173,6 +221,11 @@ export function MarkdownPreview({
               dangerouslySetInnerHTML={{ __html: seg.html }}
             />
           )
+        }
+        if (seg.type === 'mermaid') {
+          const entry = mermaidBlocks.find((b) => b.id === seg.id)
+          if (!entry) return null
+          return <MermaidBlock key={`m-${i}`} id={entry.id} source={entry.source} />
         }
         if (seg.type === 'view') {
           const entry = embeddedViews.find((v) => v.id === seg.id)

@@ -15,6 +15,15 @@ import {
   type PingResult,
   type RenameEntryArgs,
   type Schema,
+  type SyncCloneArgs,
+  type SyncConfig,
+  type SyncConflictBatch,
+  type SyncFirstSyncProbe,
+  type SyncGcResult,
+  type SyncRemote,
+  type SyncResult,
+  type SyncStatus,
+  type SyncTestConnectionResult,
   type ViewDefinition,
   type ViewKind,
   type WikiViewApi,
@@ -40,7 +49,9 @@ const api: WikiViewApi = {
         listener(payload)
       ipcRenderer.on(IpcChannels.workspaceChanged, wrapped)
       return () => ipcRenderer.removeListener(IpcChannels.workspaceChanged, wrapped)
-    }
+    },
+    setName: (name: string): Promise<{ name: string }> =>
+      ipcRenderer.invoke(IpcChannels.workspaceSetName, name)
   },
 
   entry: {
@@ -81,7 +92,9 @@ const api: WikiViewApi = {
 
   dialog: {
     confirm: (args: { title?: string; message: string; danger?: boolean }): Promise<boolean> =>
-      ipcRenderer.invoke(IpcChannels.dialogConfirm, args)
+      ipcRenderer.invoke(IpcChannels.dialogConfirm, args),
+    pickDirectory: (args?: { title?: string }): Promise<string | null> =>
+      ipcRenderer.invoke(IpcChannels.dialogPickDirectory, args ?? {})
   },
 
   schema: {
@@ -126,6 +139,43 @@ const api: WikiViewApi = {
     read: (): Promise<AppSettings> => ipcRenderer.invoke(IpcChannels.settingsRead),
     write: (next: AppSettings): Promise<AppSettings> =>
       ipcRenderer.invoke(IpcChannels.settingsWrite, next)
+  },
+
+  sync: {
+    getConfig: (): Promise<SyncConfig | null> =>
+      ipcRenderer.invoke(IpcChannels.syncGetConfig),
+    setConfig: (config: SyncConfig): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.syncSetConfig, config),
+    setCredentials: (creds: { accessKeyId: string; secretAccessKey: string }): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.syncSetCredentials, creds),
+    hasCredentials: (): Promise<boolean> =>
+      ipcRenderer.invoke(IpcChannels.syncHasCredentials),
+    testConnection: (): Promise<SyncTestConnectionResult> =>
+      ipcRenderer.invoke(IpcChannels.syncTestConnection),
+    testConnectionDirect: (args: {
+      remote: SyncRemote
+      credentials: { accessKeyId: string; secretAccessKey: string }
+    }): Promise<SyncTestConnectionResult> =>
+      ipcRenderer.invoke(IpcChannels.syncTestConnectionDirect, args),
+    cloneFromRemote: (args: SyncCloneArgs): Promise<OpenWorkspaceResult> =>
+      ipcRenderer.invoke(IpcChannels.syncCloneFromRemote, args),
+    syncNow: (): Promise<SyncResult> => ipcRenderer.invoke(IpcChannels.syncNow),
+    probeFirstSync: (): Promise<SyncFirstSyncProbe> =>
+      ipcRenderer.invoke(IpcChannels.syncProbeFirstSync),
+    replaceRemote: (): Promise<SyncResult> =>
+      ipcRenderer.invoke(IpcChannels.syncReplaceRemote),
+    listConflicts: (): Promise<SyncConflictBatch[]> =>
+      ipcRenderer.invoke(IpcChannels.syncListConflicts),
+    deleteConflictBatch: (ts: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.syncDeleteConflictBatch, ts),
+    runOrphanGc: (args?: { safetyWindowDays?: number }): Promise<SyncGcResult> =>
+      ipcRenderer.invoke(IpcChannels.syncRunOrphanGc, args),
+    getStatus: (): Promise<SyncStatus> => ipcRenderer.invoke(IpcChannels.syncGetStatus),
+    onStatus: (listener: (status: SyncStatus) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: SyncStatus): void => listener(payload)
+      ipcRenderer.on(IpcChannels.syncStatusChanged, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.syncStatusChanged, wrapped)
+    }
   }
 }
 

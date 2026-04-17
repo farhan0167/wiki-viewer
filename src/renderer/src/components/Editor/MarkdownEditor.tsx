@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
@@ -9,6 +9,7 @@ import {
   bracketMatching
 } from '@codemirror/language'
 import { markdown } from '@codemirror/lang-markdown'
+import { search, searchKeymap, openSearchPanel } from '@codemirror/search'
 
 interface Props {
   /** Initial body (markdown, frontmatter stripped). */
@@ -23,13 +24,15 @@ interface Props {
   resetKey: string
 }
 
-export function MarkdownEditor({
-  initialBody,
-  onChange,
-  onBlur,
-  onSaveHotkey,
-  resetKey
-}: Props): ReactNode {
+export interface MarkdownEditorHandle {
+  /** Open CodeMirror's built-in find panel. */
+  openFind(): void
+}
+
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
+  { initialBody, onChange, onBlur, onSaveHotkey, resetKey },
+  ref
+): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
@@ -46,6 +49,15 @@ export function MarkdownEditor({
   useEffect(() => {
     onSaveRef.current = onSaveHotkey
   }, [onSaveHotkey])
+
+  useImperativeHandle(ref, () => ({
+    openFind: () => {
+      const v = viewRef.current
+      if (!v) return
+      v.focus()
+      openSearchPanel(v)
+    }
+  }))
 
   useEffect(() => {
     if (!hostRef.current) return
@@ -69,7 +81,14 @@ export function MarkdownEditor({
         highlightActiveLine(),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         markdown(),
-        keymap.of([saveBinding, indentWithTab, ...defaultKeymap, ...historyKeymap]),
+        search({ top: true }),
+        keymap.of([
+          saveBinding,
+          indentWithTab,
+          ...searchKeymap,
+          ...defaultKeymap,
+          ...historyKeymap
+        ]),
         EditorView.lineWrapping,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString())
@@ -100,7 +119,44 @@ export function MarkdownEditor({
           '.cm-selectionBackground, ::selection': {
             background: 'var(--c-accent-soft) !important'
           },
-          '.cm-line': { lineHeight: '1.65' }
+          '.cm-line': { lineHeight: '1.65' },
+          '.cm-panels': {
+            background: 'var(--c-bg-muted)',
+            color: 'var(--c-text)',
+            borderBottom: '1px solid var(--c-border)'
+          },
+          '.cm-panel.cm-search': {
+            padding: '6px 10px',
+            fontFamily: 'var(--font-sans)',
+            fontSize: '12.5px'
+          },
+          '.cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label':
+            { fontSize: '12.5px' },
+          '.cm-panel.cm-search input[type=text]': {
+            background: 'var(--c-bg)',
+            color: 'var(--c-text)',
+            border: '1px solid var(--c-border)',
+            borderRadius: '4px',
+            padding: '2px 6px'
+          },
+          '.cm-panel.cm-search button': {
+            background: 'var(--c-surface)',
+            color: 'var(--c-text)',
+            border: '1px solid var(--c-border)',
+            borderRadius: '4px',
+            padding: '2px 8px',
+            marginLeft: '2px',
+            cursor: 'pointer'
+          },
+          '.cm-panel.cm-search button:hover': { background: 'var(--c-bg-hover)' },
+          '.cm-searchMatch': {
+            background: 'var(--c-accent-soft)',
+            outline: '1px solid var(--c-accent)'
+          },
+          '.cm-searchMatch-selected': {
+            background: 'var(--c-accent)',
+            color: 'var(--c-bg)'
+          }
         })
       ]
     })
@@ -117,4 +173,4 @@ export function MarkdownEditor({
   }, [resetKey])
 
   return <div ref={hostRef} className="h-full w-full overflow-hidden" />
-}
+})

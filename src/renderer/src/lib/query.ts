@@ -11,6 +11,8 @@ function asString(v: unknown): string {
   if (v == null) return ''
   if (typeof v === 'string') return v
   if (typeof v === 'number' || typeof v === 'boolean') return String(v)
+  // js-yaml decodes unquoted ISO timestamps to Date objects — emit ISO string.
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? '' : v.toISOString()
   if (Array.isArray(v)) return v.join(', ')
   try {
     return JSON.stringify(v)
