@@ -20,6 +20,7 @@ import { sha256File } from './hash'
 
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.wikiview', '.DS_Store'])
 const WIKIVIEWIGNORE = '.wikiviewignore'
+const SYNCED_DOTFILES = new Set([WIKIVIEWIGNORE, '.wvdb.json', '.wvschema.json'])
 
 export const DEFAULT_SIZE_LIMITS: SyncSizeLimits = {
   warnBytes: 50 * 1024 * 1024,
@@ -68,8 +69,9 @@ async function walk(
   }
   for (const d of dirents) {
     const full = join(dir, d.name)
-    // Exempt `.wikiviewignore` from the hidden-file rule so it syncs.
-    if (d.name !== WIKIVIEWIGNORE && isHidden(d.name)) continue
+    // Exempt wiki-view's own dotfiles (ignore rules, db views, schema) so
+    // they sync — the rest of the dotfile namespace stays filtered.
+    if (!SYNCED_DOTFILES.has(d.name) && isHidden(d.name)) continue
     if (IGNORED_DIRS.has(d.name)) continue
 
     if (ig) {
