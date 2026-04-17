@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { CloudDownload, FolderOpen } from 'lucide-react'
-import { dirname } from './lib/path'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSchemaStore } from './stores/schema'
 import { useIndexStore } from './stores/index'
@@ -8,20 +7,20 @@ import { useLinksStore } from './stores/links'
 import { useSettingsStore, wireSystemThemeListener } from './stores/settings'
 import { useSyncStore } from './stores/sync'
 import { Sidebar } from './components/Sidebar/Sidebar'
-import { DocumentPane } from './components/DocumentPane/DocumentPane'
-import { AssetPane } from './components/AssetPane/AssetPane'
-import { DatabasePane } from './components/DatabasePane/DatabasePane'
 import { CommandPalette } from './components/CommandPalette/CommandPalette'
 import { SyncSettings } from './components/SyncSettings/SyncSettings'
 import { CloneFromRemote } from './components/CloneFromRemote/CloneFromRemote'
 import { ProjectNamePrompt } from './components/ProjectNamePrompt/ProjectNamePrompt'
 import { TerminalPanel } from './components/TerminalPanel/TerminalPanel'
+import { ContentPane } from './components/ContentPane/ContentPane'
+import { PaneSplitter } from './components/ContentPane/PaneSplitter'
 import { useTerminalStore } from './stores/terminal'
 import { findDocumentByFilePath, findEntryByPath } from './lib/tree'
 
 function App(): React.JSX.Element {
   const workspace = useWorkspaceStore((s) => s.workspace)
-  const selectedPath = useWorkspaceStore((s) => s.selectedPath)
+  const panes = useWorkspaceStore((s) => s.panes)
+  const activePaneId = useWorkspaceStore((s) => s.activePaneId)
   const error = useWorkspaceStore((s) => s.error)
   const setWorkspace = useWorkspaceStore((s) => s.setWorkspace)
   const setTree = useWorkspaceStore((s) => s.setTree)
@@ -30,6 +29,9 @@ function App(): React.JSX.Element {
   const selectPath = useWorkspaceStore((s) => s.selectPath)
   const goBack = useWorkspaceStore((s) => s.goBack)
   const goForward = useWorkspaceStore((s) => s.goForward)
+  const setActivePane = useWorkspaceStore((s) => s.setActivePane)
+  const splitPane = useWorkspaceStore((s) => s.splitPane)
+  const closePane = useWorkspaceStore((s) => s.closePane)
   const loadSchema = useSchemaStore((s) => s.load)
   const loadIndex = useIndexStore((s) => s.load)
   const setIndex = useIndexStore((s) => s.setDocuments)
@@ -45,6 +47,7 @@ function App(): React.JSX.Element {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [syncSettingsOpen, setSyncSettingsOpen] = useState(false)
   const [cloneOpen, setCloneOpen] = useState(false)
+  const [splitRatio, setSplitRatio] = useState(0.5)
 
   useEffect(() => {
     void loadSettings()
@@ -104,6 +107,9 @@ function App(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'k') {
+        // Let CodeMirror handle its own Ctrl-K chords (e.g. Ctrl-K Ctrl-C to comment).
+        const target = e.target as Element | null
+        if (target?.closest('.cm-editor')) return
         e.preventDefault()
         setPaletteOpen((p) => !p)
         return
@@ -121,6 +127,13 @@ function App(): React.JSX.Element {
       if (mod && e.key === '`') {
         e.preventDefault()
         toggleTerminal()
+        return
+      }
+      if (mod && e.key === '\\') {
+        e.preventDefault()
+        const state = useWorkspaceStore.getState()
+        if (state.panes.length === 1) state.splitPane()
+        else state.closePane(state.activePaneId)
         return
       }
     }
@@ -150,28 +163,9 @@ function App(): React.JSX.Element {
     }
   }
 
-  const viewTarget = useMemo(() => {
-    if (!workspace || !selectedPath) return null
-    const entry = findEntryByPath(workspace.tree, selectedPath)
-    if (!entry) return null
-    if (entry.kind === 'document') {
-      return { kind: 'markdown' as const, filePath: entry.path, docDir: dirname(entry.path) }
-    }
-    if (entry.kind === 'bundle') {
-      return { kind: 'markdown' as const, filePath: entry.indexPath, docDir: entry.path }
-    }
-    if (entry.kind === 'asset') {
-      return { kind: 'asset' as const, entry }
-    }
-    if (entry.kind === 'database') {
-      return { kind: 'database' as const, dirPath: entry.path, name: entry.name }
-    }
-    return null
-  }, [workspace, selectedPath])
-
+  // Command-palette navigation targets the currently-active pane.
   const navigateToPath = (absPath: string): void => {
     if (!workspace) return
-    // Markdown document/bundle path
     const doc = findDocumentByFilePath(workspace.tree, absPath)
     if (doc) {
       selectPath(doc.path)
@@ -194,42 +188,29 @@ function App(): React.JSX.Element {
             onOpenSyncSettings={() => setSyncSettingsOpen(true)}
           />
           <main className="flex min-w-0 flex-1 flex-col">
-            <div className="flex-1 overflow-hidden">
-              {viewTarget?.kind === 'markdown' ? (
-                <DocumentPane
-                  filePath={viewTarget.filePath}
-                  docDir={viewTarget.docDir}
-                  workspaceRoot={workspace.root}
-                  externalChangeToken={externalChangeToken}
-                  onNavigate={navigateToPath}
-                />
-              ) : viewTarget?.kind === 'asset' ? (
-                <AssetPane entry={viewTarget.entry} />
-              ) : viewTarget?.kind === 'database' ? (
-                <DatabasePane
-                  dirPath={viewTarget.dirPath}
-                  name={viewTarget.name}
-                  workspaceRoot={workspace.root}
-                  onNavigate={navigateToPath}
-                />
-              ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-2 text-[13px] text-[var(--c-text-soft)]">
-                  <div>
-                    Select a document in the sidebar. Press{' '}
-                    <kbd className="mx-1.5 rounded border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1.5 py-[1px] font-[var(--font-mono)] text-[11.5px]">
-                      Ctrl/⌘ K
-                    </kbd>{' '}
-                    to open the command palette.
-                  </div>
-                  <div>
-                    Press{' '}
-                    <kbd className="mx-1.5 rounded border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1.5 py-[1px] font-[var(--font-mono)] text-[11.5px]">
-                      Ctrl/⌘ `
-                    </kbd>{' '}
-                    to toggle the terminal.
-                  </div>
-                </div>
-              )}
+            <div id="pane-container" className="flex flex-1 overflow-hidden">
+              {panes.map((pane, i) => {
+                const isLast = i === panes.length - 1
+                const flex = panes.length === 2 ? (i === 0 ? splitRatio : 1 - splitRatio) : 1
+                return (
+                  <Fragment key={pane.id}>
+                    <div style={{ flexGrow: flex, flexBasis: 0 }} className="flex min-w-0">
+                      <ContentPane
+                        pane={pane}
+                        workspaceRoot={workspace.root}
+                        externalChangeToken={externalChangeToken}
+                        isActive={pane.id === activePaneId && panes.length > 1}
+                        canSplit={panes.length < 2}
+                        canClose={panes.length > 1}
+                        onFocus={() => setActivePane(pane.id)}
+                        onSplit={() => splitPane()}
+                        onClose={() => closePane(pane.id)}
+                      />
+                    </div>
+                    {!isLast && <PaneSplitter ratio={splitRatio} onChange={setSplitRatio} />}
+                  </Fragment>
+                )
+              })}
             </div>
             <TerminalPanel />
             {error && (

@@ -12,7 +12,7 @@ import {
 import { dirname } from '@renderer/lib/path'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
-import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useWorkspaceStore, useSelectedPath } from '@renderer/stores/workspace'
 import { useSyncStore } from '@renderer/stores/sync'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { flattenTree, type CreateRequest, type FlatRow } from './flatten'
@@ -37,16 +37,20 @@ interface SidebarProps {
 export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}): ReactNode {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const expanded = useWorkspaceStore((s) => s.expanded)
-  const selectedPath = useWorkspaceStore((s) => s.selectedPath)
+  const selectedPath = useSelectedPath()
   const toggleExpanded = useWorkspaceStore((s) => s.toggleExpanded)
   const setExpanded = useWorkspaceStore((s) => s.setExpanded)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
   const goBack = useWorkspaceStore((s) => s.goBack)
   const goForward = useWorkspaceStore((s) => s.goForward)
-  const canGoBack = useWorkspaceStore((s) => s.historyIndex > 0)
-  const canGoForward = useWorkspaceStore(
-    (s) => s.historyIndex >= 0 && s.historyIndex < s.history.length - 1
-  )
+  const canGoBack = useWorkspaceStore((s) => {
+    const pane = s.panes.find((p) => p.id === s.activePaneId)
+    return pane ? pane.historyIndex > 0 : false
+  })
+  const canGoForward = useWorkspaceStore((s) => {
+    const pane = s.panes.find((p) => p.id === s.activePaneId)
+    return pane ? pane.historyIndex >= 0 && pane.historyIndex < pane.history.length - 1 : false
+  })
   const setError = useWorkspaceStore((s) => s.setError)
 
   const [menu, setMenu] = useState<MenuState | null>(null)

@@ -2,8 +2,22 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Copy, Check } from 'lucide-react'
 import { EditorState, Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { indentOnInput, bracketMatching, indentUnit } from '@codemirror/language'
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  toggleLineComment,
+  toggleBlockComment
+} from '@codemirror/commands'
+import {
+  indentOnInput,
+  bracketMatching,
+  indentUnit,
+  foldGutter,
+  foldKeymap,
+  codeFolding
+} from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { search, searchKeymap } from '@codemirror/search'
 import { githubLight, githubDark } from '@uiw/codemirror-theme-github'
@@ -120,9 +134,11 @@ export function CodeViewer({ entry }: Props): ReactNode {
       doc: status.text,
       extensions: [
         lineNumbers(),
+        codeFolding(),
+        foldGutter(),
         history(),
         indentOnInput(),
-        indentUnit.of('  '),
+        indentUnit.of('    '),
         bracketMatching(),
         closeBrackets(),
         highlightActiveLine(),
@@ -132,7 +148,12 @@ export function CodeViewer({ entry }: Props): ReactNode {
         keymap.of([
           saveBinding,
           indentWithTab,
+          // VS Code-style chord keybindings for comment toggling.
+          { key: 'Mod-k Mod-c', run: toggleLineComment, preventDefault: true },
+          { key: 'Mod-k Mod-u', run: toggleLineComment, preventDefault: true },
+          { key: 'Shift-Alt-a', run: toggleBlockComment, preventDefault: true },
           ...closeBracketsKeymap,
+          ...foldKeymap,
           ...searchKeymap,
           ...defaultKeymap,
           ...historyKeymap
@@ -158,7 +179,9 @@ export function CodeViewer({ entry }: Props): ReactNode {
           '.cm-scroller': { fontFamily: 'var(--font-mono)' },
           '.cm-content': { padding: '12px 0' },
           '.cm-gutters': {
-            border: 'none'
+            border: 'none',
+            paddingLeft: '8px',
+            paddingRight: '10px'
           },
           '.cm-activeLineGutter': { background: 'var(--c-bg-hover)' },
           '.cm-activeLine': { background: 'var(--c-bg-hover)' },
