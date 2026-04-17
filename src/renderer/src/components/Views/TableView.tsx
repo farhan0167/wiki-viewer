@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent,
+  type ReactNode
+} from 'react'
 import type { IndexedDocument, PropertyDef, PropertyType, ViewDefinition } from '@shared/types'
 import { asString } from '@renderer/lib/query'
 import { formatCell } from './format'
@@ -42,6 +49,9 @@ export function TableView({ def, rows, props, onDefChange, onOpen }: Props): Rea
   const widthsRef = useRef(widths)
   widthsRef.current = widths
   const draggingRef = useRef(false)
+  const [dragCol, setDragCol] = useState<string | null>(null)
+  /** Slot index where the dragged column will land: 0..columns.length (between-columns). */
+  const [dropSlot, setDropSlot] = useState<number | null>(null)
 
   useEffect(() => {
     if (draggingRef.current) return
@@ -83,6 +93,47 @@ export function TableView({ def, rows, props, onDefChange, onOpen }: Props): Rea
 
   const totalWidth = columns.reduce((sum, c) => sum + widthFor(c), 0)
 
+  const handleColDragStart = (e: DragEvent<HTMLTableCellElement>, colName: string): void => {
+    if (!onDefChange) return
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', colName)
+    setDragCol(colName)
+  }
+
+  const handleColDragOver = (e: DragEvent<HTMLTableCellElement>, idx: number): void => {
+    if (!onDefChange || !dragCol) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const rect = e.currentTarget.getBoundingClientRect()
+    const isLeftHalf = e.clientX - rect.left < rect.width / 2
+    setDropSlot(isLeftHalf ? idx : idx + 1)
+  }
+
+  const commitReorder = (): void => {
+    if (!onDefChange || !dragCol || dropSlot === null) return
+    const srcIdx = columnNames.indexOf(dragCol)
+    if (srcIdx < 0) return
+    let target = dropSlot
+    if (target > srcIdx) target -= 1
+    if (target === srcIdx) return
+    const next = columnNames.slice()
+    next.splice(srcIdx, 1)
+    next.splice(target, 0, dragCol)
+    onDefChange({ ...def, properties: next })
+  }
+
+  const handleColDrop = (e: DragEvent<HTMLTableCellElement>): void => {
+    e.preventDefault()
+    commitReorder()
+    setDragCol(null)
+    setDropSlot(null)
+  }
+
+  const handleColDragEnd = (): void => {
+    setDragCol(null)
+    setDropSlot(null)
+  }
+
   return (
     <div className="overflow-x-auto">
       <table
@@ -96,22 +147,43 @@ export function TableView({ def, rows, props, onDefChange, onOpen }: Props): Rea
         </colgroup>
         <thead>
           <tr className="border-b border-[var(--c-border)] text-left text-[12px] font-medium text-[var(--c-text-muted)]">
-            {columns.map((c) => (
-              <th
-                key={c.name}
-                className="relative px-3 py-2 font-normal"
-              >
-                <span className="block truncate">{c.name}</span>
-                {onDefChange && (
-                  <div
-                    onPointerDown={(e) => startResize(e, c.name)}
-                    onClick={(e) => e.stopPropagation()}
-                    className="absolute top-0 right-0 z-10 h-full w-[6px] cursor-col-resize select-none hover:bg-[var(--c-accent-soft)]"
-                    title="Drag to resize"
-                  />
-                )}
-              </th>
-            ))}
+            {columns.map((c, idx) => {
+              const isDragging = dragCol === c.name
+              const showLeftIndicator = dropSlot === idx && dragCol !== null
+              const showRightIndicator =
+                dropSlot === idx + 1 && dragCol !== null && idx === columns.length - 1
+              return (
+                <th
+                  key={c.name}
+                  draggable={Boolean(onDefChange)}
+                  onDragStart={(e) => handleColDragStart(e, c.name)}
+                  onDragOver={(e) => handleColDragOver(e, idx)}
+                  onDrop={handleColDrop}
+                  onDragEnd={handleColDragEnd}
+                  className={`relative px-3 py-2 font-normal ${
+                    onDefChange ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${isDragging ? 'opacity-40' : ''}`}
+                >
+                  <span className="block truncate">{c.name}</span>
+                  {showLeftIndicator && (
+                    <div className="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-[var(--c-accent)]" />
+                  )}
+                  {showRightIndicator && (
+                    <div className="pointer-events-none absolute inset-y-0 right-0 w-[2px] bg-[var(--c-accent)]" />
+                  )}
+                  {onDefChange && (
+                    <div
+                      onPointerDown={(e) => startResize(e, c.name)}
+                      onClick={(e) => e.stopPropagation()}
+                      onDragStart={(e) => e.preventDefault()}
+                      draggable={false}
+                      className="absolute top-0 right-0 z-10 h-full w-[6px] cursor-col-resize select-none hover:bg-[var(--c-accent-soft)]"
+                      title="Drag to resize"
+                    />
+                  )}
+                </th>
+              )
+            })}
           </tr>
         </thead>
         <tbody>

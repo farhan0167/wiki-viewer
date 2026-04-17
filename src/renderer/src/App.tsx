@@ -26,6 +26,8 @@ function App(): React.JSX.Element {
   const setWorkspaceName = useWorkspaceStore((s) => s.setName)
   const setError = useWorkspaceStore((s) => s.setError)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
+  const goBack = useWorkspaceStore((s) => s.goBack)
+  const goForward = useWorkspaceStore((s) => s.goForward)
   const loadSchema = useSchemaStore((s) => s.load)
   const loadIndex = useIndexStore((s) => s.load)
   const setIndex = useIndexStore((s) => s.setDocuments)
@@ -101,11 +103,35 @@ function App(): React.JSX.Element {
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPaletteOpen((p) => !p)
+        return
+      }
+      if (mod && e.key === '[') {
+        e.preventDefault()
+        goBack()
+        return
+      }
+      if (mod && e.key === ']') {
+        e.preventDefault()
+        goForward()
+        return
+      }
+    }
+    const onMouse = (e: MouseEvent): void => {
+      if (e.button === 3) {
+        e.preventDefault()
+        goBack()
+      } else if (e.button === 4) {
+        e.preventDefault()
+        goForward()
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
+  }, [goBack, goForward])
 
   const handleOpen = async (): Promise<void> => {
     try {

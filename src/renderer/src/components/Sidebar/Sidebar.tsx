@@ -1,5 +1,13 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Cloud, CloudOff, Loader2, RefreshCw, XCircle } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Cloud,
+  CloudOff,
+  Loader2,
+  RefreshCw,
+  XCircle
+} from 'lucide-react'
 import { dirname } from '@renderer/lib/path'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
@@ -31,6 +39,12 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
   const toggleExpanded = useWorkspaceStore((s) => s.toggleExpanded)
   const setExpanded = useWorkspaceStore((s) => s.setExpanded)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
+  const goBack = useWorkspaceStore((s) => s.goBack)
+  const goForward = useWorkspaceStore((s) => s.goForward)
+  const canGoBack = useWorkspaceStore((s) => s.historyIndex > 0)
+  const canGoForward = useWorkspaceStore(
+    (s) => s.historyIndex >= 0 && s.historyIndex < s.history.length - 1
+  )
   const setError = useWorkspaceStore((s) => s.setError)
 
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -254,9 +268,33 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
       onContextMenu={(e) => handleContextMenu(e, null)}
     >
       <div className="flex items-center justify-between px-3 py-3">
-        <span className="truncate text-[12px] font-semibold text-[var(--c-text-muted)]">
-          {workspace.tree.name || 'Workspace'}
-        </span>
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              goBack()
+            }}
+            disabled={!canGoBack}
+            title="Back (⌘[)"
+            className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ArrowLeft size={13} />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              goForward()
+            }}
+            disabled={!canGoForward}
+            title="Forward (⌘])"
+            className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ArrowRight size={13} />
+          </button>
+          <span className="ml-1 truncate text-[12px] font-semibold text-[var(--c-text-muted)]">
+            {workspace.tree.name || 'Workspace'}
+          </span>
+        </div>
         <div className="flex items-center gap-0.5">
           {onOpenSyncSettings && (
             <button
