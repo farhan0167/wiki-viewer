@@ -627,6 +627,13 @@ export interface WikiViewApi {
     getStatus(): Promise<SyncStatus>
     onStatus(listener: (status: SyncStatus) => void): () => void
   }
+
+  nav: {
+    /** Fires when the main process intercepts a same-window navigation
+     *  (typically a workspace asset URL) and hands it back to the renderer
+     *  so the pane system opens it instead of replacing the window. */
+    onOpenPath(listener: (event: NavOpenPathEvent) => void): () => void
+  }
 }
 
 export interface PingResult {
@@ -706,7 +713,13 @@ export const IpcChannels = {
   terminalList: 'wikiview:terminal.list',
   terminalGetBacklog: 'wikiview:terminal.getBacklog',
   terminalData: 'wikiview:terminal.data',
-  terminalExit: 'wikiview:terminal.exit'
+  terminalExit: 'wikiview:terminal.exit',
+
+  navOpenPath: 'wikiview:nav.openPath'
 } as const
+
+export interface NavOpenPathEvent {
+  absPath: string
+}
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

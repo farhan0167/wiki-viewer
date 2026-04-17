@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { CloudDownload, FolderOpen } from 'lucide-react'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSchemaStore } from './stores/schema'
@@ -79,6 +79,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     return window.api.sync.onStatus(setSyncStatus)
   }, [setSyncStatus])
+
 
   useEffect(() => {
     if (!workspace) return
@@ -178,6 +179,18 @@ function App(): React.JSX.Element {
       setError(`Not found: ${absPath}`)
     }
   }
+
+  // Stable ref so the nav listener effect doesn't need to rebind every render.
+  const navigateToPathRef = useRef(navigateToPath)
+  navigateToPathRef.current = navigateToPath
+
+  // Main process hands us back any navigation it intercepted (asset URL
+  // clicks that would otherwise replace the window).
+  useEffect(() => {
+    return window.api.nav.onOpenPath(({ absPath }) => {
+      navigateToPathRef.current(absPath)
+    })
+  }, [])
 
   return (
     <div className="flex h-full w-full bg-[var(--c-bg)] text-[var(--c-text)]">

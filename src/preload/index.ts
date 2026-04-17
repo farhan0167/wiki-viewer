@@ -11,6 +11,7 @@ import {
   type IndexSnapshot,
   type LinkChangeEvent,
   type LinkSnapshot,
+  type NavOpenPathEvent,
   type OpenWorkspaceResult,
   type PingResult,
   type RenameEntryArgs,
@@ -197,6 +198,15 @@ const api: WikiViewApi = {
       const wrapped = (_event: IpcRendererEvent, payload: SyncStatus): void => listener(payload)
       ipcRenderer.on(IpcChannels.syncStatusChanged, wrapped)
       return () => ipcRenderer.removeListener(IpcChannels.syncStatusChanged, wrapped)
+    }
+  },
+
+  nav: {
+    onOpenPath: (listener: (event: NavOpenPathEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: NavOpenPathEvent): void =>
+        listener(payload)
+      ipcRenderer.on(IpcChannels.navOpenPath, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.navOpenPath, wrapped)
     }
   }
 }

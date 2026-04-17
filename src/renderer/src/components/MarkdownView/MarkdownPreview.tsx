@@ -45,6 +45,7 @@ function rewriteUrls(html: string, docDir: string, workspaceRoot: string): strin
     } else if (resolved.type === 'asset') {
       a.setAttribute('href', resolved.protocolUrl)
       a.setAttribute('data-asset', '1')
+      a.setAttribute('data-asset-path', resolved.absPath)
     }
   })
 
@@ -192,6 +193,13 @@ export function MarkdownPreview({
     if (target.dataset.docPath) {
       e.preventDefault()
       onNavigate(target.dataset.docPath)
+      return
+    }
+    if (target.dataset.assetPath) {
+      // Open workspace-local assets in the AssetPane instead of letting the
+      // browser navigate to the raw protocol URL (which replaces the window).
+      e.preventDefault()
+      onNavigate(target.dataset.assetPath)
       return
     }
     if (target.dataset.external) {

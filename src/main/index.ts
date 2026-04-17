@@ -114,8 +114,67 @@ function createWindow(): void {
     }
   })
 
+  // Nav guard: the renderer owns all navigation. Top-level `will-navigate` and
+  // popups for workspace asset URLs are rewritten into IPC events so the pane
+  // system picks them up; external URLs open in the OS browser; anything else
+  // is denied. Without this, a stray <a href="wikiview://..."> click would
+  // replace the window with the raw asset and hide the sidebar.
+  const appOrigins = new Set<string>()
+  if (process.env['ELECTRON_RENDERER_URL']) {
+    try {
+      appOrigins.add(new URL(process.env['ELECTRON_RENDERER_URL']).origin)
+    } catch {
+      // ignore malformed dev URL
+    }
+  }
+
+  const isAppUrl = (url: string): boolean => {
+    if (url.startsWith('file://')) return true
+    if (url.startsWith('devtools://')) return true
+    try {
+      const origin = new URL(url).origin
+      return appOrigins.has(origin)
+    } catch {
+      return false
+    }
+  }
+
+  const decodeAssetUrl = (url: string): string | null => {
+    if (!url.startsWith('wikiview://local')) return null
+    try {
+      const u = new URL(url)
+      // Pathname starts with "/"; keep it for POSIX absolute paths, strip the
+      // extra slash for Windows drive paths (e.g. "/C:/foo" → "C:/foo").
+      const raw = decodeURIComponent(u.pathname)
+      if (/^\/[A-Za-z]:\//.test(raw)) return raw.slice(1)
+      return raw
+    } catch {
+      return null
+    }
+  }
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isAppUrl(url)) return
+    event.preventDefault()
+    const assetPath = decodeAssetUrl(url)
+    if (assetPath) {
+      mainWindow?.webContents.send(IpcChannels.navOpenPath, { absPath: assetPath })
+      return
+    }
+    if (/^(https?:|mailto:|tel:|ftp:)/i.test(url)) {
+      void shell.openExternal(url)
+    }
+  })
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    const assetPath = decodeAssetUrl(details.url)
+    if (assetPath) {
+      mainWindow?.webContents.send(IpcChannels.navOpenPath, { absPath: assetPath })
+      return { action: 'deny' }
+    }
+    if (/^(https?:|mailto:|tel:|ftp:)/i.test(details.url)) {
+      void shell.openExternal(details.url)
+    }
     return { action: 'deny' }
   })
 
