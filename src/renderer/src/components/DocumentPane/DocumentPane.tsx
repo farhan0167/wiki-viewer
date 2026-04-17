@@ -259,6 +259,7 @@ export function DocumentPane({
                       <PropertiesPanel
                         frontmatter={frontmatter}
                         onChange={(next) => void saveFrontmatter(next)}
+                        filePath={filePath}
                       />
                     </div>
                     <Backlinks filePath={filePath} onNavigate={onNavigate} />

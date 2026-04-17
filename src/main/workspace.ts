@@ -13,7 +13,7 @@ import {
   type FolderEntry
 } from '@shared/types'
 import { toPosix } from '@shared/path'
-import { isViewFile, peekViewKind, VIEW_FILE_NAME } from './views'
+import { isViewFile, peekViewMeta, VIEW_FILE_NAME } from './views'
 
 /** Directories we never descend into. */
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.wikiview', '.DS_Store'])
@@ -157,14 +157,15 @@ async function classifyDirectory(
   const children = await walkChildren(absPath, root)
 
   if (viewPath) {
-    const viewKind = await peekViewKind(viewPath)
+    const meta = await peekViewMeta(viewPath)
     const db: DatabaseEntry = {
       kind: 'database',
       path: absPath,
       relPath,
       name,
       viewPath,
-      viewKind,
+      viewKind: meta.kind,
+      ...(meta.schema ? { schema: meta.schema } : {}),
       children
     }
     return db

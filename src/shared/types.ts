@@ -49,6 +49,8 @@ export interface DatabaseEntry extends EntryBase {
   viewPath: string
   /** ViewKind derived from the marker file. */
   viewKind: ViewKind
+  /** Per-database schema override from `.wvdb.json`. Merged on top of the global schema. */
+  schema?: Schema
   /** Markdown children, same rules as a folder. */
   children: Entry[]
 }
@@ -295,6 +297,9 @@ export interface ViewDefinition {
   groupBy?: string
   /** Property holding the cover image path for gallery cards. */
   coverProperty?: string
+  /** Database-scoped schema. When present, overrides the global schema by property name
+   *  for docs inside this database. Base properties are never overridden. */
+  schema?: Schema
 }
 
 // ───────────────────────── Settings (M10) ─────────────────────────

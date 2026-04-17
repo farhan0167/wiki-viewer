@@ -5,12 +5,21 @@ import {
   type PropertyDef,
   type PropertyType
 } from '@shared/types'
-import { effectiveProperties, inferType, useSchemaStore } from '@renderer/stores/schema'
+import {
+  effectiveProperties,
+  inferType,
+  useSchemaStore,
+  type SchemaTarget
+} from '@renderer/stores/schema'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { findDatabaseAncestor } from '@renderer/lib/tree'
 import { PropertyEditor } from './PropertyEditor'
 
 interface Props {
   frontmatter: Record<string, unknown>
   onChange(next: Record<string, unknown>): void
+  /** Absolute path to the document. Used to resolve the nearest ancestor database's schema. */
+  filePath?: string
 }
 
 const PROPERTY_TYPES: PropertyType[] = [
@@ -35,13 +44,26 @@ const TYPE_ICONS: Record<PropertyType, ReactNode> = {
   url: <Link2 size={15} />
 }
 
-export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
+export function PropertiesPanel({ frontmatter, onChange, filePath }: Props): ReactNode {
   const schema = useSchemaStore((s) => s.schema)
   const addProperty = useSchemaStore((s) => s.addProperty)
   const removeProperty = useSchemaStore((s) => s.removeProperty)
+  const workspace = useWorkspaceStore((s) => s.workspace)
   const [adding, setAdding] = useState(false)
 
-  const props = useMemo(() => effectiveProperties(schema), [schema])
+  const ancestorDb = useMemo(() => {
+    if (!filePath || !workspace) return null
+    return findDatabaseAncestor(workspace.tree, filePath)
+  }, [filePath, workspace])
+
+  const target: SchemaTarget = ancestorDb
+    ? { kind: 'database', viewPath: ancestorDb.viewPath }
+    : { kind: 'global' }
+
+  const props = useMemo(
+    () => effectiveProperties(schema, ancestorDb?.schema),
+    [schema, ancestorDb]
+  )
   const knownNames = useMemo(() => new Set(props.map((p) => p.name)), [props])
 
   const unknownKeys = useMemo(
@@ -75,8 +97,9 @@ export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
             baseNames.has(def.name)
               ? undefined
               : () => {
-                  if (confirm(`Remove property "${def.name}" from the schema?`)) {
-                    void removeProperty(def.name)
+                  const scope = target.kind === 'database' ? 'this database' : 'the schema'
+                  if (confirm(`Remove property "${def.name}" from ${scope}?`)) {
+                    void removeProperty(def.name, target)
                   }
                 }
           }
@@ -90,7 +113,9 @@ export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
               key={key}
               name={key}
               value={frontmatter[key]}
-              onAdd={(type) => void addProperty({ name: key, type } satisfies PropertyDef)}
+              onAdd={(type) =>
+                void addProperty({ name: key, type } satisfies PropertyDef, target)
+              }
               onDelete={() => setValue(key, undefined)}
             />
           ))}
@@ -101,9 +126,10 @@ export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
         {adding ? (
           <AddPropertyForm
             existing={knownNames}
+            scopeLabel={ancestorDb ? ancestorDb.name : 'workspace'}
             onCancel={() => setAdding(false)}
             onSubmit={async (def) => {
-              await addProperty(def)
+              await addProperty(def, target)
               setAdding(false)
             }}
           />
@@ -111,6 +137,11 @@ export function PropertiesPanel({ frontmatter, onChange }: Props): ReactNode {
           <button
             onClick={() => setAdding(true)}
             className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12.5px] text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text-muted)]"
+            title={
+              ancestorDb
+                ? `Adds to this database's schema (${ancestorDb.name})`
+                : 'Adds to the global workspace schema'
+            }
           >
             <Plus size={12} /> Add a property
           </button>
@@ -207,10 +238,12 @@ function UnknownRow({
 
 function AddPropertyForm({
   existing,
+  scopeLabel,
   onSubmit,
   onCancel
 }: {
   existing: Set<string>
+  scopeLabel: string
   onSubmit(def: PropertyDef): void | Promise<void>
   onCancel(): void
 }): ReactNode {
@@ -234,6 +267,12 @@ function AddPropertyForm({
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-2 py-1.5 text-[12.5px]">
+      <span
+        className="rounded bg-[var(--c-surface)] px-1.5 py-[1px] text-[11px] text-[var(--c-text-soft)]"
+        title={`New property will be scoped to: ${scopeLabel}`}
+      >
+        {scopeLabel}
+      </span>
       <input
         autoFocus
         placeholder="property name"

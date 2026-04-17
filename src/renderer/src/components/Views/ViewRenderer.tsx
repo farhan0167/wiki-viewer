@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import type { IndexedDocument, ViewDefinition } from '@shared/types'
+import type { IndexedDocument, Schema, ViewDefinition } from '@shared/types'
 import { useIndexStore } from '@renderer/stores/index'
 import { useSchemaStore, effectiveProperties } from '@renderer/stores/schema'
 import { runQuery } from '@renderer/lib/query'
@@ -13,13 +13,21 @@ interface Props {
   workspaceRoot: string
   /** Workspace-relative POSIX path of the scope directory. Undefined = whole workspace. */
   scopeRoot?: string
+  /** Owning database's schema, if this view is rendered as a database view. */
+  dbSchema?: Schema
   onOpen(doc: IndexedDocument): void
 }
 
-export function ViewRenderer({ def, workspaceRoot, scopeRoot, onOpen }: Props): ReactNode {
+export function ViewRenderer({
+  def,
+  workspaceRoot,
+  scopeRoot,
+  dbSchema,
+  onOpen
+}: Props): ReactNode {
   const documents = useIndexStore((s) => s.documents)
   const schema = useSchemaStore((s) => s.schema)
-  const props = useMemo(() => effectiveProperties(schema), [schema])
+  const props = useMemo(() => effectiveProperties(schema, dbSchema), [schema, dbSchema])
   const rows = useMemo(
     () => runQuery(documents, def, { scopeRoot }),
     [documents, def, scopeRoot]

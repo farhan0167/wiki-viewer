@@ -26,7 +26,10 @@ export function DatabasePane({
   const [error, setError] = useState<string | null>(null)
   const [configOpen, setConfigOpen] = useState(false)
   const schema = useSchemaStore((s) => s.schema)
-  const props = useMemo(() => effectiveProperties(schema), [schema])
+  const props = useMemo(
+    () => effectiveProperties(schema, def?.schema),
+    [schema, def]
+  )
   const workspace = useWorkspaceStore((s) => s.workspace)
 
   // Resolve the database entry so we can find the actual .wvdb.json path.
@@ -167,6 +170,7 @@ export function DatabasePane({
             def={def}
             workspaceRoot={workspaceRoot}
             scopeRoot={scopeRoot}
+            dbSchema={def.schema}
             onOpen={openDoc}
           />
         </div>
