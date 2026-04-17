@@ -200,6 +200,7 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
       return [
         { label: 'New document', onSelect: () => beginCreate(workspace.root, 'document') },
         { label: 'New file', onSelect: () => beginCreate(workspace.root, 'file') },
+        { label: 'New folder', onSelect: () => beginCreate(workspace.root, 'folder') },
         { label: 'New bundle', onSelect: () => beginCreate(workspace.root, 'bundle') },
         { label: 'New database', onSelect: () => beginCreate(workspace.root, 'database') }
       ]
@@ -219,6 +220,10 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
     items.push({
       label: 'New file',
       onSelect: () => beginCreate(createTarget, 'file')
+    })
+    items.push({
+      label: 'New folder',
+      onSelect: () => beginCreate(createTarget, 'folder')
     })
     items.push({
       label: 'New bundle',

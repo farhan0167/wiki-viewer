@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Book, File, FileText, Table2 } from 'lucide-react'
+import { Book, File, FileText, Folder, Table2 } from 'lucide-react'
 import type { NewEntryKind } from '@shared/types'
 
 interface Props {
@@ -21,7 +21,15 @@ export function CreateRow({ depth, kind, onCommit, onCancel }: Props): ReactNode
   }, [])
 
   const Icon =
-    kind === 'bundle' ? Book : kind === 'database' ? Table2 : kind === 'file' ? File : FileText
+    kind === 'bundle'
+      ? Book
+      : kind === 'database'
+        ? Table2
+        : kind === 'file'
+          ? File
+          : kind === 'folder'
+            ? Folder
+            : FileText
   const placeholder =
     kind === 'bundle'
       ? 'new-bundle'
@@ -29,7 +37,9 @@ export function CreateRow({ depth, kind, onCommit, onCancel }: Props): ReactNode
         ? 'new-database'
         : kind === 'file'
           ? 'new-file.py'
-          : 'new-document'
+          : kind === 'folder'
+            ? 'new-folder'
+            : 'new-document'
   const indentPx = 6 + depth * 16
 
   return (

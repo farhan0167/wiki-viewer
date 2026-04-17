@@ -88,6 +88,14 @@ export async function createEntry(
     return { path: toPosix(target) }
   }
 
+  if (args.kind === 'folder') {
+    const target = join(parent, args.name)
+    assertInsideRoot(root, target)
+    if (existsSync(target)) throw new Error(`${args.name} already exists`)
+    await fs.mkdir(target)
+    return { path: toPosix(target) }
+  }
+
   if (args.kind === 'database') {
     const dirPath = join(parent, args.name)
     assertInsideRoot(root, dirPath)

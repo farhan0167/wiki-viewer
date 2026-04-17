@@ -101,7 +101,7 @@ export type FileContent = MarkdownFileContent | BinaryFileContent
 
 // ───────────────────────── Entry mutations ─────────────────────────
 
-export type NewEntryKind = 'document' | 'bundle' | 'database' | 'file'
+export type NewEntryKind = 'document' | 'bundle' | 'database' | 'file' | 'folder'
 
 export interface CreateEntryArgs {
   /** Parent directory (absolute). Must be inside the workspace. */
