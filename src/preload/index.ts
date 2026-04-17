@@ -24,6 +24,11 @@ import {
   type SyncResult,
   type SyncStatus,
   type SyncTestConnectionResult,
+  type TerminalCreateArgs,
+  type TerminalCreateResult,
+  type TerminalDataEvent,
+  type TerminalExitEvent,
+  type TerminalSession,
   type ViewDefinition,
   type ViewKind,
   type WikiViewApi,
@@ -139,6 +144,34 @@ const api: WikiViewApi = {
     read: (): Promise<AppSettings> => ipcRenderer.invoke(IpcChannels.settingsRead),
     write: (next: AppSettings): Promise<AppSettings> =>
       ipcRenderer.invoke(IpcChannels.settingsWrite, next)
+  },
+
+  terminal: {
+    isSupported: (): Promise<{ supported: boolean; reason?: string }> =>
+      ipcRenderer.invoke(IpcChannels.terminalIsSupported),
+    create: (args: TerminalCreateArgs): Promise<TerminalCreateResult> =>
+      ipcRenderer.invoke(IpcChannels.terminalCreate, args),
+    write: (id: string, data: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.terminalWrite, id, data),
+    resize: (id: string, cols: number, rows: number): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.terminalResize, id, cols, rows),
+    dispose: (id: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.terminalDispose, id),
+    list: (): Promise<TerminalSession[]> => ipcRenderer.invoke(IpcChannels.terminalList),
+    getBacklog: (id: string): Promise<string> =>
+      ipcRenderer.invoke(IpcChannels.terminalGetBacklog, id),
+    onData: (listener: (event: TerminalDataEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: TerminalDataEvent): void =>
+        listener(payload)
+      ipcRenderer.on(IpcChannels.terminalData, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.terminalData, wrapped)
+    },
+    onExit: (listener: (event: TerminalExitEvent) => void): (() => void) => {
+      const wrapped = (_event: IpcRendererEvent, payload: TerminalExitEvent): void =>
+        listener(payload)
+      ipcRenderer.on(IpcChannels.terminalExit, wrapped)
+      return () => ipcRenderer.removeListener(IpcChannels.terminalExit, wrapped)
+    }
   },
 
   sync: {

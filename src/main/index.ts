@@ -54,6 +54,18 @@ import { readView, writeView } from './views'
 import { readSettings, writeSettings } from './settings'
 import { registerSyncIpc, initSyncForWorkspace } from './sync'
 import { loadOrInitWorkspaceMeta, setWorkspaceName } from './sync/config'
+import {
+  createSession as createTerminal,
+  disposeAll as disposeAllTerminals,
+  disposeSession as disposeTerminal,
+  getBacklog as getTerminalBacklog,
+  isTerminalSupported,
+  listSessions as listTerminals,
+  resizeSession as resizeTerminal,
+  setTerminalWindow,
+  writeSession as writeTerminal
+} from './terminal'
+import type { TerminalCreateArgs } from '@shared/types'
 
 registerSchemesAsPrivileged()
 
@@ -79,8 +91,15 @@ function createWindow(): void {
     }
   })
 
+  setTerminalWindow(mainWindow)
+
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
+  })
+
+  mainWindow.on('closed', () => {
+    disposeAllTerminals()
+    setTerminalWindow(null)
   })
 
   // Always-on DevTools toggle (F12 / Ctrl+Shift+I / Cmd+Opt+I on mac).
@@ -373,6 +392,33 @@ function registerIpc(): void {
     }
   )
 
+  ipcMain.handle(IpcChannels.terminalIsSupported, async () => isTerminalSupported())
+
+  ipcMain.handle(IpcChannels.terminalCreate, async (_event, args: TerminalCreateArgs) => {
+    return createTerminal(args ?? {})
+  })
+
+  ipcMain.handle(IpcChannels.terminalWrite, async (_event, id: string, data: string) => {
+    writeTerminal(id, data)
+  })
+
+  ipcMain.handle(
+    IpcChannels.terminalResize,
+    async (_event, id: string, cols: number, rows: number) => {
+      resizeTerminal(id, cols, rows)
+    }
+  )
+
+  ipcMain.handle(IpcChannels.terminalDispose, async (_event, id: string) => {
+    disposeTerminal(id)
+  })
+
+  ipcMain.handle(IpcChannels.terminalList, async () => listTerminals())
+
+  ipcMain.handle(IpcChannels.terminalGetBacklog, async (_event, id: string) =>
+    getTerminalBacklog(id)
+  )
+
   ipcMain.handle(
     IpcChannels.dialogConfirm,
     async (
@@ -415,6 +461,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', async () => {
+  disposeAllTerminals()
   await unwatchAll()
   if (process.platform !== 'darwin') {
     app.quit()

@@ -437,6 +437,51 @@ export interface SyncConflictBatch {
   }>
 }
 
+// ───────────────────────── Terminal ─────────────────────────
+
+/**
+ * A terminal session lives in the main process as a node-pty instance; the
+ * renderer drives it via IPC. `cwd` / `shell` are absolute, resolved paths.
+ * On Windows the shell is always `wsl.exe` — plain `cmd`/`pwsh` are refused.
+ */
+export interface TerminalSession {
+  id: string
+  cwd: string
+  shell: string
+  title: string
+  cols: number
+  rows: number
+}
+
+export interface TerminalCreateArgs {
+  /** Starting directory. Falls back to workspace root if omitted or missing. */
+  cwd?: string
+  cols?: number
+  rows?: number
+}
+
+export interface TerminalCreateResult {
+  session: TerminalSession
+  /** Any buffered output produced before the first listener attaches. */
+  backlog: string
+}
+
+export interface TerminalUnsupportedError {
+  kind: 'unsupported-platform'
+  message: string
+}
+
+export interface TerminalDataEvent {
+  id: string
+  data: string
+}
+
+export interface TerminalExitEvent {
+  id: string
+  exitCode: number | null
+  signal: number | null
+}
+
 // ───────────────────────── IPC surface ─────────────────────────
 
 export interface WikiViewApi {
@@ -531,6 +576,29 @@ export interface WikiViewApi {
   settings: {
     read(): Promise<AppSettings>
     write(next: AppSettings): Promise<AppSettings>
+  }
+
+  terminal: {
+    /** True when a terminal can be spawned on this platform (always true on mac/linux;
+     *  on Windows, only when WSL is available). */
+    isSupported(): Promise<{ supported: boolean; reason?: string }>
+    /** Spawn a new session. Returns the session handle + any pre-attach backlog. */
+    create(args: TerminalCreateArgs): Promise<TerminalCreateResult>
+    /** Send keystrokes (utf-8) to the pty. */
+    write(id: string, data: string): Promise<void>
+    /** Resize the pty. Clamped to a sane min. */
+    resize(id: string, cols: number, rows: number): Promise<void>
+    /** Kill + remove the session. */
+    dispose(id: string): Promise<void>
+    /** List active sessions (used when the renderer remounts). */
+    list(): Promise<TerminalSession[]>
+    /** Fetch the ring-buffered scrollback for an existing session. */
+    getBacklog(id: string): Promise<string>
+    /** Subscribe to output. Returns unsubscribe. Delivers to ALL sessions;
+     *  consumers filter by id. */
+    onData(listener: (event: TerminalDataEvent) => void): () => void
+    /** Subscribe to exits. */
+    onExit(listener: (event: TerminalExitEvent) => void): () => void
   }
 
   sync: {
@@ -629,7 +697,17 @@ export const IpcChannels = {
   syncDeleteConflictBatch: 'wikiview:sync.deleteConflictBatch',
   syncRunOrphanGc: 'wikiview:sync.runOrphanGc',
   syncGetStatus: 'wikiview:sync.getStatus',
-  syncStatusChanged: 'wikiview:sync.statusChanged'
+  syncStatusChanged: 'wikiview:sync.statusChanged',
+
+  terminalIsSupported: 'wikiview:terminal.isSupported',
+  terminalCreate: 'wikiview:terminal.create',
+  terminalWrite: 'wikiview:terminal.write',
+  terminalResize: 'wikiview:terminal.resize',
+  terminalDispose: 'wikiview:terminal.dispose',
+  terminalList: 'wikiview:terminal.list',
+  terminalGetBacklog: 'wikiview:terminal.getBacklog',
+  terminalData: 'wikiview:terminal.data',
+  terminalExit: 'wikiview:terminal.exit'
 } as const
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

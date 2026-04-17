@@ -9,6 +9,13 @@ export default defineConfig({
       alias: {
         '@shared': resolve('src/shared')
       }
+    },
+    build: {
+      rollupOptions: {
+        // node-pty ships native .node bindings that must be resolved at runtime
+        // from node_modules — never bundled by Vite.
+        external: ['node-pty']
+      }
     }
   },
   preload: {

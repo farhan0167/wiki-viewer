@@ -6,6 +6,7 @@ import {
   CloudOff,
   Loader2,
   RefreshCw,
+  TerminalSquare,
   XCircle
 } from 'lucide-react'
 import { dirname } from '@renderer/lib/path'
@@ -13,6 +14,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSyncStore } from '@renderer/stores/sync'
+import { useTerminalStore } from '@renderer/stores/terminal'
 import { flattenTree, type CreateRequest, type FlatRow } from './flatten'
 import { SidebarRow } from './SidebarRow'
 import { CreateRow } from './CreateRow'
@@ -53,6 +55,8 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
   const [bundlePickerFor, setBundlePickerFor] = useState<Entry | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const syncStatus = useSyncStore((s) => s.status)
+  const terminalOpen = useTerminalStore((s) => s.open)
+  const toggleTerminal = useTerminalStore((s) => s.toggle)
 
   const rows: FlatRow[] = useMemo(
     () => (workspace ? flattenTree(workspace.tree, expanded, creating) : []),
@@ -308,6 +312,18 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
               {renderSyncIcon(syncStatus.state)}
             </button>
           )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleTerminal()
+            }}
+            title="Toggle terminal (Ctrl/⌘ `)"
+            className={`rounded p-1 hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] ${
+              terminalOpen ? 'text-[var(--c-accent)]' : 'text-[var(--c-text-soft)]'
+            }`}
+          >
+            <TerminalSquare size={13} />
+          </button>
           <button
             onClick={(e) => {
               e.stopPropagation()

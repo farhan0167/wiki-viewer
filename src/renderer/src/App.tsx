@@ -15,6 +15,8 @@ import { CommandPalette } from './components/CommandPalette/CommandPalette'
 import { SyncSettings } from './components/SyncSettings/SyncSettings'
 import { CloneFromRemote } from './components/CloneFromRemote/CloneFromRemote'
 import { ProjectNamePrompt } from './components/ProjectNamePrompt/ProjectNamePrompt'
+import { TerminalPanel } from './components/TerminalPanel/TerminalPanel'
+import { useTerminalStore } from './stores/terminal'
 import { findDocumentByFilePath, findEntryByPath } from './lib/tree'
 
 function App(): React.JSX.Element {
@@ -37,6 +39,7 @@ function App(): React.JSX.Element {
   const themePref = useSettingsStore((s) => s.settings.theme)
   const loadSync = useSyncStore((s) => s.load)
   const setSyncStatus = useSyncStore((s) => s.setStatus)
+  const toggleTerminal = useTerminalStore((s) => s.toggle)
 
   const [externalChangeToken, setExternalChangeToken] = useState(0)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -115,6 +118,11 @@ function App(): React.JSX.Element {
         goForward()
         return
       }
+      if (mod && e.key === '`') {
+        e.preventDefault()
+        toggleTerminal()
+        return
+      }
     }
     const onMouse = (e: MouseEvent): void => {
       if (e.button === 3) {
@@ -131,7 +139,7 @@ function App(): React.JSX.Element {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('mouseup', onMouse)
     }
-  }, [goBack, goForward])
+  }, [goBack, goForward, toggleTerminal])
 
   const handleOpen = async (): Promise<void> => {
     try {
@@ -205,15 +213,25 @@ function App(): React.JSX.Element {
                   onNavigate={navigateToPath}
                 />
               ) : (
-                <div className="flex h-full items-center justify-center text-[13px] text-[var(--c-text-soft)]">
-                  Select a document in the sidebar. Press{' '}
-                  <kbd className="mx-1.5 rounded border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1.5 py-[1px] font-[var(--font-mono)] text-[11.5px]">
-                    Ctrl/⌘ K
-                  </kbd>{' '}
-                  to open the command palette.
+                <div className="flex h-full flex-col items-center justify-center gap-2 text-[13px] text-[var(--c-text-soft)]">
+                  <div>
+                    Select a document in the sidebar. Press{' '}
+                    <kbd className="mx-1.5 rounded border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1.5 py-[1px] font-[var(--font-mono)] text-[11.5px]">
+                      Ctrl/⌘ K
+                    </kbd>{' '}
+                    to open the command palette.
+                  </div>
+                  <div>
+                    Press{' '}
+                    <kbd className="mx-1.5 rounded border border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1.5 py-[1px] font-[var(--font-mono)] text-[11.5px]">
+                      Ctrl/⌘ `
+                    </kbd>{' '}
+                    to toggle the terminal.
+                  </div>
                 </div>
               )}
             </div>
+            <TerminalPanel />
             {error && (
               <div className="flex items-center justify-between border-t border-[var(--c-border)] bg-[var(--c-bg-muted)] px-4 py-2 text-[12.5px] text-[var(--c-danger)]">
                 <span className="truncate">{error}</span>
