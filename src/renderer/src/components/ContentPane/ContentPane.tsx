@@ -77,7 +77,9 @@ export function ContentPane({
           isActive ? 'ring-1 ring-inset ring-[var(--c-accent)]/30' : ''
         }`}
       >
-        <div className="absolute right-1 top-1 z-10 flex items-center gap-0.5">
+        {/* Dedicated strip for pane controls so they never overlap the
+            per-view toolbars underneath (outline toggle, mode switch, etc). */}
+        <div className="flex h-6 shrink-0 items-center justify-end gap-0.5 border-b border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1">
           {canSplit && (
             <button
               onClick={(e) => {
@@ -87,7 +89,7 @@ export function ContentPane({
               title="Split pane (Ctrl/⌘ \\)"
               className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]"
             >
-              <SplitSquareHorizontal size={13} />
+              <SplitSquareHorizontal size={12} />
             </button>
           )}
           {canClose && (
@@ -96,10 +98,10 @@ export function ContentPane({
                 e.stopPropagation()
                 onClose()
               }}
-              title="Close pane"
+              title="Close pane (Ctrl/⌘ \\)"
               className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]"
             >
-              <X size={13} />
+              <X size={12} />
             </button>
           )}
         </div>
