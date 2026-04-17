@@ -102,6 +102,10 @@ function detectWsl(): WslInfo {
 /** Convert `C:\foo\bar baz` → `/mnt/c/foo/bar baz` for passing to `wsl.exe --cd`. */
 function toWslPath(winPath: string): string {
   const normalized = winPath.replace(/\\/g, '/')
+  const wslUnc = /^\/\/(?:wsl\.localhost|wsl\$)\/[^/]+(\/.*)?$/.exec(normalized)
+  if (wslUnc) {
+    return wslUnc[1] || '/'
+  }
   const drive = /^([a-zA-Z]):\/(.*)$/.exec(normalized)
   if (drive) {
     const [, letter, rest] = drive

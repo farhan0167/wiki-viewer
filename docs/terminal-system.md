@@ -285,10 +285,21 @@ by that name — it needs `/mnt/c/Users/farhan/notes`. `toWslPath`
 rewrites the drive letter:
 
 ```
-C:\Users\farhan\notes        →  /mnt/c/Users/farhan/notes
-D:\work\stuff                →  /mnt/d/work/stuff
-\\server\share               →  //server/share  (UNC pass-through)
+C:\Users\farhan\notes                              →  /mnt/c/Users/farhan/notes
+D:\work\stuff                                      →  /mnt/d/work/stuff
+\\wsl.localhost\Ubuntu-22.04\home\farhan\notes     →  /home/farhan/notes
+\\wsl$\Ubuntu-22.04\home\farhan\notes              →  /home/farhan/notes
+\\server\share                                     →  //server/share  (UNC pass-through)
 ```
+
+The `\\wsl.localhost\<distro>\...` (and legacy `\\wsl$\<distro>\...`)
+forms are how Windows exposes a WSL distro's filesystem to Explorer.
+If Electron's `activeRoot` is set while the user is browsing that
+view, the path arrives here as a UNC — passing it verbatim to
+`wsl.exe --cd` fails with `chdir(//wsl.localhost/...) failed 2`,
+because WSL's internal `chdir` can't resolve the UNC form from inside
+Linux. Stripping the `\\wsl.localhost\<distro>\` prefix recovers the
+native Linux path.
 
 We pass the translated path to `wsl.exe --cd` rather than trying to
 `cd` inside the shell. That avoids shell-quoting nightmares around
@@ -471,7 +482,10 @@ Break any of these and things will misbehave in subtle ways.
    100 MiB without capping session count.
 7. **Windows path translation happens at the `--cd` boundary.**
    Don't pass native Windows paths to WSL — it'll fail cryptically
-   ("no such file or directory: C:").
+   ("no such file or directory: C:"). This covers both drive-letter
+   paths (`C:\...` → `/mnt/c/...`) and WSL-UNC paths
+   (`\\wsl.localhost\<distro>\...` → `/...`); the latter fails with
+   `chdir(//wsl.localhost/...) failed 2` if passed through raw.
 8. **xterm instances live in `xtermMap`, never in component state.**
    If you refactor, keep the map module-scoped.
 
