@@ -71,6 +71,17 @@ function normalizePropertyDef(v: unknown): PropertyDef | null {
   return out
 }
 
+function normalizeColumnWidths(input: unknown): Record<string, number> | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (typeof v === 'number' && isFinite(v) && v >= 40) {
+      out[k] = Math.round(v)
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 function normalizeSchema(input: unknown): Schema | undefined {
   if (!input || typeof input !== 'object') return undefined
   const props = (input as { properties?: unknown }).properties
@@ -94,7 +105,8 @@ function normalize(input: unknown): ViewDefinition {
     sort: Array.isArray(o.sort) ? o.sort : undefined,
     groupBy: typeof o.groupBy === 'string' ? o.groupBy : undefined,
     coverProperty: typeof o.coverProperty === 'string' ? o.coverProperty : undefined,
-    schema: normalizeSchema(o.schema)
+    schema: normalizeSchema(o.schema),
+    columnWidths: normalizeColumnWidths(o.columnWidths)
   }
 }
 

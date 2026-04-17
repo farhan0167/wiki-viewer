@@ -300,6 +300,8 @@ export interface ViewDefinition {
   /** Database-scoped schema. When present, overrides the global schema by property name
    *  for docs inside this database. Base properties are never overridden. */
   schema?: Schema
+  /** Table-view column widths in pixels, keyed by property name. Clamped to a 60px minimum. */
+  columnWidths?: Record<string, number>
 }
 
 // ───────────────────────── Settings (M10) ─────────────────────────

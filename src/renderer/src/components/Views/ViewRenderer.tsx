@@ -15,6 +15,8 @@ interface Props {
   scopeRoot?: string
   /** Owning database's schema, if this view is rendered as a database view. */
   dbSchema?: Schema
+  /** If provided, the view definition is persisted (e.g. standalone database view). */
+  onDefChange?: (next: ViewDefinition) => void
   onOpen(doc: IndexedDocument): void
 }
 
@@ -23,6 +25,7 @@ export function ViewRenderer({
   workspaceRoot,
   scopeRoot,
   dbSchema,
+  onDefChange,
   onOpen
 }: Props): ReactNode {
   const documents = useIndexStore((s) => s.documents)
@@ -45,5 +48,13 @@ export function ViewRenderer({
         onOpen={onOpen}
       />
     )
-  return <TableView def={def} rows={rows} props={props} onOpen={onOpen} />
+  return (
+    <TableView
+      def={def}
+      rows={rows}
+      props={props}
+      onDefChange={onDefChange}
+      onOpen={onOpen}
+    />
+  )
 }

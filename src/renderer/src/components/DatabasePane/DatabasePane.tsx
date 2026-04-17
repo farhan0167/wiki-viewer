@@ -171,6 +171,7 @@ export function DatabasePane({
             workspaceRoot={workspaceRoot}
             scopeRoot={scopeRoot}
             dbSchema={def.schema}
+            onDefChange={(next) => void save(next)}
             onOpen={openDoc}
           />
         </div>
