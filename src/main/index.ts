@@ -26,7 +26,7 @@ import {
   unwrapBundle,
   unwrapDatabase
 } from './entries'
-import { readFile, readText, writeBody, writeFrontmatter } from './files'
+import { readFile, readText, writeBody, writeFrontmatter, writeText } from './files'
 import { readSchema, writeSchema } from './schema'
 import { handleProtocol, registerSchemesAsPrivileged } from './protocol'
 import type { AppSettings, Schema, ViewDefinition, ViewKind } from '@shared/types'
@@ -107,9 +107,7 @@ function createWindow(): void {
     if (input.type !== 'keyDown') return
     const toggleByFn = input.key === 'F12'
     const toggleByChord =
-      input.key.toLowerCase() === 'i' &&
-      (input.control || input.meta) &&
-      input.shift
+      input.key.toLowerCase() === 'i' && (input.control || input.meta) && input.shift
     if (toggleByFn || toggleByChord) {
       event.preventDefault()
       mainWindow?.webContents.toggleDevTools()
@@ -263,13 +261,15 @@ function registerIpc(): void {
     return readText(activeRoot, path)
   })
 
-  ipcMain.handle(
-    IpcChannels.fileWriteBody,
-    async (_event, path: string, body: string) => {
-      if (!activeRoot) throw new Error('No active workspace')
-      return writeBody(activeRoot, path, body)
-    }
-  )
+  ipcMain.handle(IpcChannels.fileWriteText, async (_event, path: string, text: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    return writeText(activeRoot, path, text)
+  })
+
+  ipcMain.handle(IpcChannels.fileWriteBody, async (_event, path: string, body: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    return writeBody(activeRoot, path, body)
+  })
 
   ipcMain.handle(
     IpcChannels.fileWriteFrontmatter,
@@ -331,32 +331,24 @@ function registerIpc(): void {
     async (_event, args: { path: string; indexChildPath: string }) => {
       if (!activeRoot) throw new Error('No active workspace')
       const result = await convertToBundle(activeRoot, args)
-      await refreshNow(activeRoot, mainWindow, [
-        { path: args.indexChildPath, removed: false }
-      ])
+      await refreshNow(activeRoot, mainWindow, [{ path: args.indexChildPath, removed: false }])
       return result
     }
   )
 
-  ipcMain.handle(
-    IpcChannels.entryUnwrapDatabase,
-    async (_event, args: { path: string }) => {
-      if (!activeRoot) throw new Error('No active workspace')
-      const result = await unwrapDatabase(activeRoot, args)
-      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
-      return result
-    }
-  )
+  ipcMain.handle(IpcChannels.entryUnwrapDatabase, async (_event, args: { path: string }) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    const result = await unwrapDatabase(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+    return result
+  })
 
-  ipcMain.handle(
-    IpcChannels.entryUnwrapBundle,
-    async (_event, args: { path: string }) => {
-      if (!activeRoot) throw new Error('No active workspace')
-      const result = await unwrapBundle(activeRoot, args)
-      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
-      return result
-    }
-  )
+  ipcMain.handle(IpcChannels.entryUnwrapBundle, async (_event, args: { path: string }) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    const result = await unwrapBundle(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+    return result
+  })
 
   ipcMain.handle(
     IpcChannels.entryCreateRow,

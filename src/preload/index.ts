@@ -36,17 +36,14 @@ import {
 } from '@shared/types'
 
 const api: WikiViewApi = {
-  ping: (message: string): Promise<PingResult> =>
-    ipcRenderer.invoke(IpcChannels.ping, message),
+  ping: (message: string): Promise<PingResult> => ipcRenderer.invoke(IpcChannels.ping, message),
 
   workspace: {
     open: (): Promise<OpenWorkspaceResult> => ipcRenderer.invoke(IpcChannels.workspaceOpen),
-    openLast: (): Promise<OpenWorkspaceResult> =>
-      ipcRenderer.invoke(IpcChannels.workspaceOpenLast),
+    openLast: (): Promise<OpenWorkspaceResult> => ipcRenderer.invoke(IpcChannels.workspaceOpenLast),
     refresh: (root: string): Promise<FolderEntry> =>
       ipcRenderer.invoke(IpcChannels.workspaceRefresh, root),
-    watch: (root: string): Promise<void> =>
-      ipcRenderer.invoke(IpcChannels.workspaceWatch, root),
+    watch: (root: string): Promise<void> => ipcRenderer.invoke(IpcChannels.workspaceWatch, root),
     unwatch: (root: string): Promise<void> =>
       ipcRenderer.invoke(IpcChannels.workspaceUnwatch, root),
     onChange: (listener: (event: WorkspaceChangeEvent) => void): (() => void) => {
@@ -80,15 +77,14 @@ const api: WikiViewApi = {
       databasePath: string
       name: string
       seed?: Record<string, unknown>
-    }): Promise<{ path: string }> =>
-      ipcRenderer.invoke(IpcChannels.entryCreateRow, args)
+    }): Promise<{ path: string }> => ipcRenderer.invoke(IpcChannels.entryCreateRow, args)
   },
 
   file: {
-    read: (path: string): Promise<FileContent> =>
-      ipcRenderer.invoke(IpcChannels.fileRead, path),
-    readText: (path: string): Promise<string> =>
-      ipcRenderer.invoke(IpcChannels.fileReadText, path),
+    read: (path: string): Promise<FileContent> => ipcRenderer.invoke(IpcChannels.fileRead, path),
+    readText: (path: string): Promise<string> => ipcRenderer.invoke(IpcChannels.fileReadText, path),
+    writeText: (path: string, text: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.fileWriteText, path, text),
     writeBody: (path: string, body: string) =>
       ipcRenderer.invoke(IpcChannels.fileWriteBody, path, body),
     writeFrontmatter: (path: string, frontmatter: Record<string, unknown>) =>
@@ -104,13 +100,11 @@ const api: WikiViewApi = {
 
   schema: {
     read: (): Promise<Schema> => ipcRenderer.invoke(IpcChannels.schemaRead),
-    write: (schema: Schema): Promise<Schema> =>
-      ipcRenderer.invoke(IpcChannels.schemaWrite, schema)
+    write: (schema: Schema): Promise<Schema> => ipcRenderer.invoke(IpcChannels.schemaWrite, schema)
   },
 
   shell: {
-    openPath: (path: string): Promise<void> =>
-      ipcRenderer.invoke(IpcChannels.shellOpenPath, path)
+    openPath: (path: string): Promise<void> => ipcRenderer.invoke(IpcChannels.shellOpenPath, path)
   },
 
   index: {
@@ -134,8 +128,7 @@ const api: WikiViewApi = {
   },
 
   view: {
-    read: (path: string): Promise<ViewDefinition> =>
-      ipcRenderer.invoke(IpcChannels.viewRead, path),
+    read: (path: string): Promise<ViewDefinition> => ipcRenderer.invoke(IpcChannels.viewRead, path),
     write: (path: string, def: ViewDefinition): Promise<ViewDefinition> =>
       ipcRenderer.invoke(IpcChannels.viewWrite, path, def)
   },
@@ -155,8 +148,7 @@ const api: WikiViewApi = {
       ipcRenderer.invoke(IpcChannels.terminalWrite, id, data),
     resize: (id: string, cols: number, rows: number): Promise<void> =>
       ipcRenderer.invoke(IpcChannels.terminalResize, id, cols, rows),
-    dispose: (id: string): Promise<void> =>
-      ipcRenderer.invoke(IpcChannels.terminalDispose, id),
+    dispose: (id: string): Promise<void> => ipcRenderer.invoke(IpcChannels.terminalDispose, id),
     list: (): Promise<TerminalSession[]> => ipcRenderer.invoke(IpcChannels.terminalList),
     getBacklog: (id: string): Promise<string> =>
       ipcRenderer.invoke(IpcChannels.terminalGetBacklog, id),
@@ -175,14 +167,12 @@ const api: WikiViewApi = {
   },
 
   sync: {
-    getConfig: (): Promise<SyncConfig | null> =>
-      ipcRenderer.invoke(IpcChannels.syncGetConfig),
+    getConfig: (): Promise<SyncConfig | null> => ipcRenderer.invoke(IpcChannels.syncGetConfig),
     setConfig: (config: SyncConfig): Promise<void> =>
       ipcRenderer.invoke(IpcChannels.syncSetConfig, config),
     setCredentials: (creds: { accessKeyId: string; secretAccessKey: string }): Promise<void> =>
       ipcRenderer.invoke(IpcChannels.syncSetCredentials, creds),
-    hasCredentials: (): Promise<boolean> =>
-      ipcRenderer.invoke(IpcChannels.syncHasCredentials),
+    hasCredentials: (): Promise<boolean> => ipcRenderer.invoke(IpcChannels.syncHasCredentials),
     testConnection: (): Promise<SyncTestConnectionResult> =>
       ipcRenderer.invoke(IpcChannels.syncTestConnection),
     testConnectionDirect: (args: {
@@ -195,8 +185,7 @@ const api: WikiViewApi = {
     syncNow: (): Promise<SyncResult> => ipcRenderer.invoke(IpcChannels.syncNow),
     probeFirstSync: (): Promise<SyncFirstSyncProbe> =>
       ipcRenderer.invoke(IpcChannels.syncProbeFirstSync),
-    replaceRemote: (): Promise<SyncResult> =>
-      ipcRenderer.invoke(IpcChannels.syncReplaceRemote),
+    replaceRemote: (): Promise<SyncResult> => ipcRenderer.invoke(IpcChannels.syncReplaceRemote),
     listConflicts: (): Promise<SyncConflictBatch[]> =>
       ipcRenderer.invoke(IpcChannels.syncListConflicts),
     deleteConflictBatch: (ts: string): Promise<void> =>

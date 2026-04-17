@@ -55,12 +55,7 @@ export interface DatabaseEntry extends EntryBase {
   children: Entry[]
 }
 
-export type Entry =
-  | DocumentEntry
-  | BundleEntry
-  | FolderEntry
-  | AssetEntry
-  | DatabaseEntry
+export type Entry = DocumentEntry | BundleEntry | FolderEntry | AssetEntry | DatabaseEntry
 
 // ───────────────────────── Workspace ─────────────────────────
 
@@ -106,7 +101,7 @@ export type FileContent = MarkdownFileContent | BinaryFileContent
 
 // ───────────────────────── Entry mutations ─────────────────────────
 
-export type NewEntryKind = 'document' | 'bundle' | 'database'
+export type NewEntryKind = 'document' | 'bundle' | 'database' | 'file'
 
 export interface CreateEntryArgs {
   /** Parent directory (absolute). Must be inside the workspace. */
@@ -529,6 +524,8 @@ export interface WikiViewApi {
     read(path: string): Promise<FileContent>
     /** Read a file as plain UTF-8 text. Used by the code viewer. */
     readText(path: string): Promise<string>
+    /** Write raw UTF-8 text. For non-markdown files; does not touch frontmatter. */
+    writeText(path: string, text: string): Promise<void>
     writeBody(path: string, body: string): Promise<{ frontmatter: Record<string, unknown> }>
     writeFrontmatter(
       path: string,
@@ -608,9 +605,10 @@ export interface WikiViewApi {
     hasCredentials(): Promise<boolean>
     testConnection(): Promise<SyncTestConnectionResult>
     /** Used from the "Open from Remote" modal — no workspace is open yet. */
-    testConnectionDirect(
-      args: { remote: SyncRemote; credentials: { accessKeyId: string; secretAccessKey: string } }
-    ): Promise<SyncTestConnectionResult>
+    testConnectionDirect(args: {
+      remote: SyncRemote
+      credentials: { accessKeyId: string; secretAccessKey: string }
+    }): Promise<SyncTestConnectionResult>
     cloneFromRemote(args: SyncCloneArgs): Promise<OpenWorkspaceResult>
     syncNow(): Promise<SyncResult>
     /** Probe remote manifest + local state. Used to decide whether to
@@ -660,6 +658,7 @@ export const IpcChannels = {
 
   fileRead: 'wikiview:file.read',
   fileReadText: 'wikiview:file.readText',
+  fileWriteText: 'wikiview:file.writeText',
   fileWriteBody: 'wikiview:file.writeBody',
   fileWriteFrontmatter: 'wikiview:file.writeFrontmatter',
 

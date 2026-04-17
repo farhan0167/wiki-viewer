@@ -80,6 +80,14 @@ export async function createEntry(
     return { path: toPosix(target) }
   }
 
+  if (args.kind === 'file') {
+    const target = join(parent, args.name)
+    assertInsideRoot(root, target)
+    if (existsSync(target)) throw new Error(`${args.name} already exists`)
+    await fs.writeFile(target, '', 'utf8')
+    return { path: toPosix(target) }
+  }
+
   if (args.kind === 'database') {
     const dirPath = join(parent, args.name)
     assertInsideRoot(root, dirPath)

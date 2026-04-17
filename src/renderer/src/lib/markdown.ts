@@ -61,7 +61,7 @@ async function buildProcessor(): Promise<Processor> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .use(rehypeShikiFromHighlighter as any, highlighter, {
       themes: { light: 'github-light', dark: 'github-dark' },
-      defaultColor: 'dark'
+      defaultColor: false
     })
     .use(rehypeStringify) as unknown as Processor
 }
@@ -85,6 +85,6 @@ export async function highlightCode(code: string, lang: string): Promise<string>
   return highlighter.codeToHtml(code, {
     lang: actual,
     themes: { light: 'github-light', dark: 'github-dark' },
-    defaultColor: 'dark'
+    defaultColor: false
   })
 }
