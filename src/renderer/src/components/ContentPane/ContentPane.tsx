@@ -40,10 +40,20 @@ export function ContentPane({
     const entry = findEntryByPath(workspace.tree, pane.selectedPath)
     if (!entry) return null
     if (entry.kind === 'document') {
-      return { kind: 'markdown' as const, filePath: entry.path, docDir: dirname(entry.path) }
+      return {
+        kind: 'markdown' as const,
+        filePath: entry.path,
+        docDir: dirname(entry.path),
+        isBundle: false
+      }
     }
     if (entry.kind === 'bundle') {
-      return { kind: 'markdown' as const, filePath: entry.indexPath, docDir: entry.path }
+      return {
+        kind: 'markdown' as const,
+        filePath: entry.indexPath,
+        docDir: entry.path,
+        isBundle: true
+      }
     }
     if (entry.kind === 'asset') {
       return { kind: 'asset' as const, entry }
@@ -110,6 +120,7 @@ export function ContentPane({
             <DocumentPane
               filePath={viewTarget.filePath}
               docDir={viewTarget.docDir}
+              isBundle={viewTarget.isBundle}
               workspaceRoot={workspaceRoot}
               externalChangeToken={externalChangeToken}
               onNavigate={navigateToPath}

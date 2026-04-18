@@ -77,6 +77,7 @@ const api: WikiViewApi = {
     createRow: (args: {
       databasePath: string
       name: string
+      kind?: 'document' | 'bundle'
       seed?: Record<string, unknown>
     }): Promise<{ path: string }> => ipcRenderer.invoke(IpcChannels.entryCreateRow, args)
   },

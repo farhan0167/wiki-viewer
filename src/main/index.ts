@@ -413,7 +413,12 @@ function registerIpc(): void {
     IpcChannels.entryCreateRow,
     async (
       _event,
-      args: { databasePath: string; name: string; seed?: Record<string, unknown> }
+      args: {
+        databasePath: string
+        name: string
+        kind?: 'document' | 'bundle'
+        seed?: Record<string, unknown>
+      }
     ) => {
       if (!activeRoot) throw new Error('No active workspace')
       const result = await createRow(activeRoot, args)

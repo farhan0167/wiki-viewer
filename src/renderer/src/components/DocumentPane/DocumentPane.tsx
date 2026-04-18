@@ -6,12 +6,17 @@ import { PropertiesPanel } from '../Properties/PropertiesPanel'
 import { Outline } from './Outline'
 import { Backlinks, BrokenLinksStrip } from './Backlinks'
 import { PreviewFindBar } from './PreviewFindBar'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { basename } from '../../lib/path'
 
 type Mode = 'preview' | 'source' | 'split'
 
 interface Props {
   filePath: string
   docDir: string
+  /** True when `filePath` is the index of a bundle directory. Controls
+   *  whether title renames move the directory or the flat `.md`. */
+  isBundle: boolean
   workspaceRoot: string
   onNavigate(absPath: string): void
   /** Increments when chokidar reports the tree changed; DocumentPane uses it
@@ -22,6 +27,7 @@ interface Props {
 export function DocumentPane({
   filePath,
   docDir,
+  isBundle,
   workspaceRoot,
   onNavigate,
   externalChangeToken
@@ -181,9 +187,56 @@ export function DocumentPane({
   }
 
   const title = typeof frontmatter.title === 'string' ? frontmatter.title : ''
-  const updateTitle = (next: string): void => {
-    const fm = { ...frontmatter, title: next }
-    void saveFrontmatter(fm)
+  const updateTitle = async (next: string): Promise<void> => {
+    const trimmed = next.trim()
+    // Atomic semantics: we only commit *either* both the frontmatter title
+    // and the filesystem rename, or neither. If the rename would fail
+    // (unsafe chars, collision), leave the title on disk unchanged so the
+    // two never drift out of sync.
+    const renameTargetPath = isBundle ? docDir : filePath
+    const currentName = isBundle ? basename(docDir) : basename(filePath).replace(/\.md$/i, '')
+    const nameUnchanged = !trimmed || trimmed === currentName
+
+    if (nameUnchanged) {
+      // Pure frontmatter update — the filename doesn't need to move. This
+      // covers the empty-title case (we keep the old filename rather than
+      // try to rename to an invalid empty name) and no-op re-saves.
+      await saveFrontmatter({ ...frontmatter, title: trimmed })
+      return
+    }
+
+    const unsafe = isUnsafeName(trimmed)
+    if (unsafe) {
+      setError(unsafe)
+      return
+    }
+    const desiredName = isBundle ? trimmed : `${trimmed}.md`
+    let newPath: string
+    try {
+      const result = await window.api.entry.rename({
+        path: renameTargetPath,
+        newName: desiredName
+      })
+      newPath = result.path
+    } catch (err) {
+      setError((err as Error).message)
+      return
+    }
+    // Rename succeeded — write frontmatter to the *new* path, then navigate.
+    // Writing to `filePath` here is wrong: that's the old path. For a flat
+    // doc the index file moved with the rename; for a bundle the index is
+    // still inside the (now-renamed) directory.
+    const newFilePath = isBundle ? `${newPath}/${basename(filePath)}` : newPath
+    try {
+      const result = await window.api.file.writeFrontmatter(newFilePath, {
+        ...frontmatter,
+        title: trimmed
+      })
+      setFrontmatter(result.frontmatter)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+    onNavigate(newPath)
   }
 
   return (
@@ -254,7 +307,12 @@ export function DocumentPane({
               >
                 <div ref={previewContentRef}>
                   <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
-                    <TitleInput value={title} onChange={updateTitle} />
+                    <TitleInput
+                      value={title}
+                      onChange={updateTitle}
+                      filePath={filePath}
+                      docDir={docDir}
+                    />
                     <div className="mt-10">
                       <PropertiesPanel
                         frontmatter={frontmatter}
@@ -301,10 +359,14 @@ export function DocumentPane({
 
 function TitleInput({
   value,
-  onChange
+  onChange,
+  filePath,
+  docDir
 }: {
   value: string
   onChange(next: string): void
+  filePath: string
+  docDir: string
 }): ReactNode {
   const [local, setLocal] = useState(value)
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -318,6 +380,18 @@ function TitleInput({
     el.style.height = 'auto'
     el.style.height = el.scrollHeight + 'px'
   }, [local])
+  // Honor a pending focus request — e.g. immediately after "New row".
+  // The request may have been filed for either the flat .md path or the
+  // bundle directory, so check both.
+  useEffect(() => {
+    const consume = useWorkspaceStore.getState().consumeTitleFocus
+    const matched = consume(filePath) || (docDir !== filePath && consume(docDir))
+    if (!matched) return
+    const el = ref.current
+    if (!el) return
+    el.focus()
+    el.select()
+  }, [filePath, docDir])
   return (
     <textarea
       ref={ref}
@@ -338,6 +412,22 @@ function TitleInput({
       className="w-full resize-none overflow-hidden border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.3] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
     />
   )
+}
+
+// Path-safety check shared by flat-doc and bundle renames. We refuse —
+// rather than transform — so the filesystem name always matches the title
+// verbatim. Returns an error string if unsafe, null if OK.
+function isUnsafeName(name: string): string | null {
+  if (!name || name.trim() !== name) return 'Name cannot be empty or have leading/trailing spaces'
+  if (/[\\/]/.test(name)) return 'Name cannot contain / or \\'
+  if (name === '.' || name === '..') return 'Invalid name'
+  // Control chars + Windows-reserved chars.
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f<>:"|?*]/.test(name)) return 'Name contains reserved characters (< > : " | ? *)'
+  if (name.endsWith('.') || name.endsWith(' ')) return 'Name cannot end with a dot or space'
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+  if (reserved.test(name)) return `"${name}" is a reserved filename`
+  return null
 }
 
 function SegmentedMode({

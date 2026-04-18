@@ -19,6 +19,10 @@ interface WorkspaceState {
   activePaneId: string
   /** Error from the last workspace operation. */
   error: string | null
+  /** Absolute path whose title input should autofocus on next mount.
+   *  Set right after creating a new row/doc so the user can type the name
+   *  immediately; consumed (cleared) by the mounting TitleInput. */
+  pendingTitleFocusPath: string | null
 
   setWorkspace(ws: Workspace | null): void
   setTree(tree: FolderEntry): void
@@ -38,6 +42,10 @@ interface WorkspaceState {
   closePane(id: string): void
 
   setError(err: string | null): void
+  /** Flag a path to autofocus its title input on the next TitleInput mount. */
+  requestTitleFocus(path: string): void
+  /** Read-and-clear the pending-focus path. Returns true if the path matched. */
+  consumeTitleFocus(path: string): boolean
 }
 
 const INITIAL_PANE_ID = 'pane-1'
@@ -79,6 +87,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   panes: [makePane(INITIAL_PANE_ID)],
   activePaneId: INITIAL_PANE_ID,
   error: null,
+  pendingTitleFocusPath: null,
 
   setWorkspace: (ws) =>
     set(() => ({
@@ -162,7 +171,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
       return { panes: remaining, activePaneId: nextActive }
     }),
 
-  setError: (err) => set(() => ({ error: err }))
+  setError: (err) => set(() => ({ error: err })),
+
+  requestTitleFocus: (path) => set(() => ({ pendingTitleFocusPath: path })),
+
+  consumeTitleFocus: (path) => {
+    const current = useWorkspaceStore.getState().pendingTitleFocusPath
+    if (current !== path) return false
+    set(() => ({ pendingTitleFocusPath: null }))
+    return true
+  }
 }))
 
 /** Convenience: the active pane's selected path (mirrors old `selectedPath`). */

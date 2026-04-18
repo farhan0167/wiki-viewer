@@ -512,10 +512,12 @@ export interface WikiViewApi {
     unwrapDatabase(args: { path: string }): Promise<{ path: string }>
     /** Strip `wikiview.role` from the bundle's index doc (bundle → plain folder). */
     unwrapBundle(args: { path: string }): Promise<{ path: string }>
-    /** Create a new markdown row inside a database, seeded with filter/groupBy values. */
+    /** Create a new row inside a database, seeded with filter/groupBy values.
+     *  `kind` selects a flat `.md` document (default) or a bundle directory. */
     createRow(args: {
       databasePath: string
       name: string
+      kind?: 'document' | 'bundle'
       seed?: Record<string, unknown>
     }): Promise<{ path: string }>
   }
