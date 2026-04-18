@@ -54,10 +54,12 @@ export function ViewRenderer({
     })
   }, [queried, searchQuery, def.properties])
 
-  if (def.kind === 'board') return <BoardView def={def} rows={rows} props={props} onOpen={onOpen} />
-  if (def.kind === 'list') return <ListView def={def} rows={rows} props={props} onOpen={onOpen} />
-  if (def.kind === 'gallery')
-    return (
+  const body =
+    def.kind === 'board' ? (
+      <BoardView def={def} rows={rows} props={props} onOpen={onOpen} />
+    ) : def.kind === 'list' ? (
+      <ListView def={def} rows={rows} props={props} onOpen={onOpen} />
+    ) : def.kind === 'gallery' ? (
       <GalleryView
         def={def}
         rows={rows}
@@ -65,14 +67,22 @@ export function ViewRenderer({
         workspaceRoot={workspaceRoot}
         onOpen={onOpen}
       />
+    ) : (
+      <TableView
+        def={def}
+        rows={rows}
+        props={props}
+        onDefChange={onDefChange}
+        onOpen={onOpen}
+      />
     )
+
   return (
-    <TableView
-      def={def}
-      rows={rows}
-      props={props}
-      onDefChange={onDefChange}
-      onOpen={onOpen}
-    />
+    <div className="flex flex-col gap-2">
+      {body}
+      <div className="px-1 text-[11px] tracking-[0.04em] text-[var(--c-text-soft)] uppercase">
+        Count {rows.length}
+      </div>
+    </div>
   )
 }
