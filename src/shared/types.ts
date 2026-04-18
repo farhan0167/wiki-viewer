@@ -636,6 +636,13 @@ export interface WikiViewApi {
      *  so the pane system opens it instead of replacing the window. */
     onOpenPath(listener: (event: NavOpenPathEvent) => void): () => void
   }
+
+  workspaceState: {
+    /** Read persisted UI state for the workspace root. Returns null when no
+     *  prior state exists or the file is unreadable — callers start fresh. */
+    read(root: string): Promise<PersistedWorkspaceState | null>
+    write(root: string, state: PersistedWorkspaceState): Promise<void>
+  }
 }
 
 export interface PingResult {
@@ -717,11 +724,42 @@ export const IpcChannels = {
   terminalData: 'wikiview:terminal.data',
   terminalExit: 'wikiview:terminal.exit',
 
-  navOpenPath: 'wikiview:nav.openPath'
+  navOpenPath: 'wikiview:nav.openPath',
+
+  workspaceStateRead: 'wikiview:workspaceState.read',
+  workspaceStateWrite: 'wikiview:workspaceState.write'
 } as const
 
 export interface NavOpenPathEvent {
   absPath: string
+}
+
+// ───────────────────────── Persisted UI state ─────────────────────────
+// Stored in .wikiview/workspace.json. Workspace-relative paths only so the
+// file survives moves and cross-platform (WSL/Windows) workspace sharing.
+
+export interface PersistedTab {
+  id: string
+  /** Workspace-relative POSIX path, or null for an empty tab. */
+  relPath: string | null
+  /** History of relative paths; empty array is fine. */
+  history: string[]
+  historyIndex: number
+}
+
+export interface PersistedTabGroup {
+  id: string
+  tabs: PersistedTab[]
+  activeTabId: string
+}
+
+export interface PersistedWorkspaceState {
+  version: 1
+  tabGroups: PersistedTabGroup[]
+  activeGroupId: string
+  splitRatio?: number
+  /** Workspace-relative POSIX paths of expanded folders/bundles. */
+  expanded?: string[]
 }
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

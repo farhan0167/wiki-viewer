@@ -1,42 +1,41 @@
 import { useMemo } from 'react'
-import { X, SplitSquareHorizontal } from 'lucide-react'
+import { SplitSquareHorizontal } from 'lucide-react'
 import { dirname } from '../../lib/path'
-import { useWorkspaceStore, type Pane } from '../../stores/workspace'
+import { useWorkspaceStore, type TabGroup, type Tab } from '../../stores/workspace'
 import { findEntryByPath } from '../../lib/tree'
 import { navigateToPath as navigateToPathHelper } from '../../lib/navigate'
 import { DocumentPane } from '../DocumentPane/DocumentPane'
 import { AssetPane } from '../AssetPane/AssetPane'
 import { DatabasePane } from '../DatabasePane/DatabasePane'
 import { PaneContext } from './PaneContext'
+import { TabStrip } from './TabStrip'
 
 interface Props {
-  pane: Pane
+  group: TabGroup
+  activeTab: Tab
   workspaceRoot: string
   externalChangeToken: number
   isActive: boolean
   canSplit: boolean
-  canClose: boolean
   onFocus(): void
   onSplit(): void
-  onClose(): void
 }
 
 export function ContentPane({
-  pane,
+  group,
+  activeTab,
   workspaceRoot,
   externalChangeToken,
   isActive,
   canSplit,
-  canClose,
   onFocus,
-  onSplit,
-  onClose
+  onSplit
 }: Props): React.JSX.Element {
   const workspace = useWorkspaceStore((s) => s.workspace)
 
   const viewTarget = useMemo(() => {
-    if (!workspace || !pane.selectedPath) return null
-    const entry = findEntryByPath(workspace.tree, pane.selectedPath)
+    if (!workspace || !activeTab.selectedPath) return null
+    const entry = findEntryByPath(workspace.tree, activeTab.selectedPath)
     if (!entry) return null
     if (entry.kind === 'document') {
       return {
@@ -61,24 +60,22 @@ export function ContentPane({
       return { kind: 'database' as const, dirPath: entry.path, name: entry.name }
     }
     return null
-  }, [workspace, pane.selectedPath])
+  }, [workspace, activeTab.selectedPath])
 
   const navigateToPath = (absPath: string): void => {
-    navigateToPathHelper(absPath, pane.id)
+    navigateToPathHelper(absPath, group.id)
   }
 
   return (
-    <PaneContext.Provider value={pane.id}>
+    <PaneContext.Provider value={group.id}>
       <div
         onMouseDownCapture={onFocus}
         className={`relative flex min-w-0 flex-1 flex-col ${
           isActive ? 'ring-1 ring-inset ring-[var(--c-accent)]/30' : ''
         }`}
       >
-        {/* Dedicated strip for pane controls so they never overlap the
-            per-view toolbars underneath (outline toggle, mode switch, etc). */}
-        <div className="flex h-6 shrink-0 items-center justify-end gap-0.5 border-b border-[var(--c-border)] bg-[var(--c-bg-muted)] px-1">
-          {canSplit && (
+        <TabStrip group={group} rightSlot={
+          canSplit ? (
             <button
               onClick={(e) => {
                 e.stopPropagation()
@@ -89,20 +86,8 @@ export function ContentPane({
             >
               <SplitSquareHorizontal size={12} />
             </button>
-          )}
-          {canClose && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                onClose()
-              }}
-              title="Close pane (Ctrl/⌘ \\)"
-              className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]"
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
+          ) : null
+        } />
         <div className="flex-1 overflow-hidden">
           {viewTarget?.kind === 'markdown' ? (
             <DocumentPane

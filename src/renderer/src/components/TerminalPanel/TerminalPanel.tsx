@@ -171,8 +171,10 @@ export function TerminalPanel(): React.JSX.Element | null {
   const themePref = useSettingsStore((s) => s.settings.theme)
   const workspace = useWorkspaceStore((s) => s.workspace)
   const selectedPath = useWorkspaceStore((s) => {
-    const pane = s.panes.find((p) => p.id === s.activePaneId)
-    return pane?.selectedPath ?? null
+    const group = s.tabGroups.find((g) => g.id === s.activeGroupId)
+    if (!group) return null
+    const tab = group.tabs.find((t) => t.id === group.activeTabId)
+    return tab?.selectedPath ?? null
   })
   const panelRef = useRef<HTMLDivElement>(null)
   const resizingRef = useRef(false)

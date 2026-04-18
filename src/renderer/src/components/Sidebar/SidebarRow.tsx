@@ -43,7 +43,7 @@ interface Props {
   selected: boolean
   renaming: boolean
   onToggleExpand(): void
-  onSelect(): void
+  onSelect(e: React.MouseEvent): void
   onContextMenu(e: React.MouseEvent): void
   onCommitRename(newName: string): void
   onCancelRename(): void

@@ -16,11 +16,12 @@ import { ContentPane } from './components/ContentPane/ContentPane'
 import { PaneSplitter } from './components/ContentPane/PaneSplitter'
 import { useTerminalStore } from './stores/terminal'
 import { navigateToPath as navigateToPathHelper } from './lib/navigate'
+import { hydrateTabGroups, serializeState } from './lib/persistWorkspaceState'
 
 function App(): React.JSX.Element {
   const workspace = useWorkspaceStore((s) => s.workspace)
-  const panes = useWorkspaceStore((s) => s.panes)
-  const activePaneId = useWorkspaceStore((s) => s.activePaneId)
+  const tabGroups = useWorkspaceStore((s) => s.tabGroups)
+  const activeGroupId = useWorkspaceStore((s) => s.activeGroupId)
   const error = useWorkspaceStore((s) => s.error)
   const setWorkspace = useWorkspaceStore((s) => s.setWorkspace)
   const setTree = useWorkspaceStore((s) => s.setTree)
@@ -28,9 +29,8 @@ function App(): React.JSX.Element {
   const setError = useWorkspaceStore((s) => s.setError)
   const goBack = useWorkspaceStore((s) => s.goBack)
   const goForward = useWorkspaceStore((s) => s.goForward)
-  const setActivePane = useWorkspaceStore((s) => s.setActivePane)
-  const splitPane = useWorkspaceStore((s) => s.splitPane)
-  const closePane = useWorkspaceStore((s) => s.closePane)
+  const setActiveGroup = useWorkspaceStore((s) => s.setActiveGroup)
+  const splitGroup = useWorkspaceStore((s) => s.splitGroup)
   const loadSchema = useSchemaStore((s) => s.load)
   const loadIndex = useIndexStore((s) => s.load)
   const setIndex = useIndexStore((s) => s.setDocuments)
@@ -74,6 +74,97 @@ function App(): React.JSX.Element {
     void loadLinks()
     void loadSync()
   }, [workspace, loadSchema, loadIndex, loadLinks, loadSync])
+
+  // Hydrate persisted tab/group layout when a workspace opens. Runs once per
+  // `workspace.root` change; the store's `hydrated` flag gates the saver so
+  // we don't immediately overwrite the file with the initial default state.
+  useEffect(() => {
+    if (!workspace) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const state = await window.api.workspaceState.read(workspace.root)
+        if (cancelled || !state) {
+          useWorkspaceStore.getState().markHydrated()
+          return
+        }
+        const groups = hydrateTabGroups(state.tabGroups, workspace.root)
+        useWorkspaceStore
+          .getState()
+          .hydrateLayout(groups, state.activeGroupId, state.expanded)
+        if (typeof state.splitRatio === 'number' && isFinite(state.splitRatio)) {
+          setSplitRatio(Math.max(0.15, Math.min(0.85, state.splitRatio)))
+        }
+      } catch {
+        useWorkspaceStore.getState().markHydrated()
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [workspace])
+
+  // Keep the latest splitRatio readable by the saver without re-binding the
+  // Zustand subscription on every drag frame.
+  const splitRatioRef = useRef(splitRatio)
+  splitRatioRef.current = splitRatio
+
+  // Debounced persistence of tab/group layout. Subscribes to store changes
+  // directly (not React state) so we only write when the layout actually
+  // shifts. 500ms debounce balances responsiveness vs. disk thrash.
+  useEffect(() => {
+    if (!workspace) return
+    let timer: number | null = null
+    const scheduleSave = (): void => {
+      if (timer != null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        const s = useWorkspaceStore.getState()
+        if (!s.hydrated || !s.workspace) return
+        const payload = serializeState(
+          s.tabGroups,
+          s.activeGroupId,
+          splitRatioRef.current,
+          s.expanded,
+          s.workspace.root
+        )
+        void window.api.workspaceState.write(s.workspace.root, payload)
+      }, 500)
+    }
+    const unsub = useWorkspaceStore.subscribe((state, prev) => {
+      if (!state.hydrated) return
+      if (
+        state.tabGroups !== prev.tabGroups ||
+        state.activeGroupId !== prev.activeGroupId ||
+        state.expanded !== prev.expanded
+      ) {
+        scheduleSave()
+      }
+    })
+    return () => {
+      unsub()
+      if (timer != null) window.clearTimeout(timer)
+    }
+  }, [workspace])
+
+  // Persist splitRatio changes on their own timer so the subscription effect
+  // above isn't torn down on every drag frame.
+  useEffect(() => {
+    if (!workspace) return
+    const t = window.setTimeout(() => {
+      const s = useWorkspaceStore.getState()
+      if (!s.hydrated || !s.workspace) return
+      const payload = serializeState(
+        s.tabGroups,
+        s.activeGroupId,
+        splitRatio,
+        s.expanded,
+        s.workspace.root
+      )
+      void window.api.workspaceState.write(s.workspace.root, payload)
+    }, 500)
+    return () => window.clearTimeout(t)
+  }, [workspace, splitRatio])
 
   useEffect(() => {
     return window.api.sync.onStatus(setSyncStatus)
@@ -132,8 +223,28 @@ function App(): React.JSX.Element {
       if (mod && e.key === '\\') {
         e.preventDefault()
         const state = useWorkspaceStore.getState()
-        if (state.panes.length === 1) state.splitPane()
-        else state.closePane(state.activePaneId)
+        if (state.tabGroups.length === 1) state.splitGroup()
+        else state.closeGroup(state.activeGroupId)
+        return
+      }
+      // Ctrl/Cmd+T: new empty tab in the active group.
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        useWorkspaceStore.getState().openTab(null)
+        return
+      }
+      // Ctrl/Cmd+W: close active tab (closes group if it's the last).
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'w') {
+        e.preventDefault()
+        const state = useWorkspaceStore.getState()
+        const group = state.tabGroups.find((g) => g.id === state.activeGroupId)
+        if (group) state.closeTab(group.id, group.activeTabId)
+        return
+      }
+      // Ctrl+Tab / Ctrl+Shift+Tab: cycle tabs in the active group.
+      if (e.ctrlKey && e.key === 'Tab') {
+        e.preventDefault()
+        useWorkspaceStore.getState().cycleTab(e.shiftKey ? -1 : 1)
         return
       }
     }
@@ -190,22 +301,24 @@ function App(): React.JSX.Element {
           />
           <main className="flex min-w-0 flex-1 flex-col">
             <div id="pane-container" className="flex flex-1 overflow-hidden">
-              {panes.map((pane, i) => {
-                const isLast = i === panes.length - 1
-                const flex = panes.length === 2 ? (i === 0 ? splitRatio : 1 - splitRatio) : 1
+              {tabGroups.map((group, i) => {
+                const isLast = i === tabGroups.length - 1
+                const flex =
+                  tabGroups.length === 2 ? (i === 0 ? splitRatio : 1 - splitRatio) : 1
+                const activeTab =
+                  group.tabs.find((t) => t.id === group.activeTabId) ?? group.tabs[0]
                 return (
-                  <Fragment key={pane.id}>
+                  <Fragment key={group.id}>
                     <div style={{ flexGrow: flex, flexBasis: 0 }} className="flex min-w-0">
                       <ContentPane
-                        pane={pane}
+                        group={group}
+                        activeTab={activeTab}
                         workspaceRoot={workspace.root}
                         externalChangeToken={externalChangeToken}
-                        isActive={pane.id === activePaneId && panes.length > 1}
-                        canSplit={panes.length < 2}
-                        canClose={panes.length > 1}
-                        onFocus={() => setActivePane(pane.id)}
-                        onSplit={() => splitPane()}
-                        onClose={() => closePane(pane.id)}
+                        isActive={group.id === activeGroupId && tabGroups.length > 1}
+                        canSplit={tabGroups.length < 2}
+                        onFocus={() => setActiveGroup(group.id)}
+                        onSplit={() => splitGroup()}
                       />
                     </div>
                     {!isLast && <PaneSplitter ratio={splitRatio} onChange={setSplitRatio} />}

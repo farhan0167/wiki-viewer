@@ -13,6 +13,7 @@ import {
   type LinkSnapshot,
   type NavOpenPathEvent,
   type OpenWorkspaceResult,
+  type PersistedWorkspaceState,
   type PingResult,
   type RenameEntryArgs,
   type Schema,
@@ -209,6 +210,13 @@ const api: WikiViewApi = {
       ipcRenderer.on(IpcChannels.navOpenPath, wrapped)
       return () => ipcRenderer.removeListener(IpcChannels.navOpenPath, wrapped)
     }
+  },
+
+  workspaceState: {
+    read: (root: string): Promise<PersistedWorkspaceState | null> =>
+      ipcRenderer.invoke(IpcChannels.workspaceStateRead, root),
+    write: (root: string, state: PersistedWorkspaceState): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.workspaceStateWrite, root, state)
   }
 }
 

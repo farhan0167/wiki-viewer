@@ -29,7 +29,14 @@ import {
 import { readFile, readText, writeBody, writeFrontmatter, writeText } from './files'
 import { readSchema, writeSchema } from './schema'
 import { handleProtocol, registerSchemesAsPrivileged } from './protocol'
-import type { AppSettings, Schema, ViewDefinition, ViewKind } from '@shared/types'
+import type {
+  AppSettings,
+  PersistedWorkspaceState,
+  Schema,
+  ViewDefinition,
+  ViewKind
+} from '@shared/types'
+import { readWorkspaceState, writeWorkspaceState } from './workspaceState'
 import { assertInsideRoot } from './workspace'
 import { buildIndex, clearIndex, getLinkSnapshot, getSnapshot } from './indexer'
 import type { DocumentLinks } from '@shared/types'
@@ -434,6 +441,19 @@ function registerIpc(): void {
   ipcMain.handle(IpcChannels.settingsWrite, async (_event, next: AppSettings) => {
     return writeSettings(next)
   })
+
+  ipcMain.handle(IpcChannels.workspaceStateRead, async (_event, root: string) => {
+    if (!activeRoot || activeRoot !== root) return null
+    return readWorkspaceState(root)
+  })
+
+  ipcMain.handle(
+    IpcChannels.workspaceStateWrite,
+    async (_event, root: string, state: PersistedWorkspaceState) => {
+      if (!activeRoot || activeRoot !== root) return
+      await writeWorkspaceState(root, state)
+    }
+  )
 
   ipcMain.handle(
     IpcChannels.dialogPickDirectory,

@@ -12,7 +12,7 @@ import { findDocumentByFilePath, findEntryByPath } from './tree'
  * next tree that contains the path before setting the selection, so the
  * setTree + selectPath updates batch into a single React render.
  */
-export function navigateToPath(absPath: string, paneId?: string): void {
+export function navigateToPath(absPath: string, groupId?: string): void {
   const store = useWorkspaceStore
   const { workspace, selectPath, setError } = store.getState()
   if (!workspace) return
@@ -27,7 +27,7 @@ export function navigateToPath(absPath: string, paneId?: string): void {
 
   const resolved = tryResolve(workspace)
   if (resolved) {
-    selectPath(resolved, paneId)
+    selectPath(resolved, groupId)
     return
   }
 
@@ -37,13 +37,13 @@ export function navigateToPath(absPath: string, paneId?: string): void {
     if (next) {
       unsubscribe()
       window.clearTimeout(timeout)
-      state.selectPath(next, paneId)
+      state.selectPath(next, groupId)
     }
   })
   const timeout = window.setTimeout(() => {
     unsubscribe()
     const current = tryResolve(store.getState().workspace)
-    if (current) store.getState().selectPath(current, paneId)
+    if (current) store.getState().selectPath(current, groupId)
     else setError(`Not found: ${absPath}`)
   }, 1500)
 }

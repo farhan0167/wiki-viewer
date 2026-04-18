@@ -46,13 +46,16 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
   const goBack = useWorkspaceStore((s) => s.goBack)
   const goForward = useWorkspaceStore((s) => s.goForward)
   const canGoBack = useWorkspaceStore((s) => {
-    const pane = s.panes.find((p) => p.id === s.activePaneId)
-    return pane ? pane.historyIndex > 0 : false
+    const group = s.tabGroups.find((g) => g.id === s.activeGroupId)
+    const tab = group?.tabs.find((t) => t.id === group.activeTabId)
+    return tab ? tab.historyIndex > 0 : false
   })
   const canGoForward = useWorkspaceStore((s) => {
-    const pane = s.panes.find((p) => p.id === s.activePaneId)
-    return pane ? pane.historyIndex >= 0 && pane.historyIndex < pane.history.length - 1 : false
+    const group = s.tabGroups.find((g) => g.id === s.activeGroupId)
+    const tab = group?.tabs.find((t) => t.id === group.activeTabId)
+    return tab ? tab.historyIndex >= 0 && tab.historyIndex < tab.history.length - 1 : false
   })
+  const openTab = useWorkspaceStore((s) => s.openTab)
   const setError = useWorkspaceStore((s) => s.setError)
 
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -414,7 +417,13 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
                     selected={selectedPath === row.entry.path}
                     renaming={renamingPath === row.entry.path}
                     onToggleExpand={() => toggleExpanded(row.entry.path)}
-                    onSelect={() => {
+                    onSelect={(e) => {
+                      // Ctrl/Cmd+click opens in a new tab in the active group;
+                      // plain click replaces the active tab's selection.
+                      if ((e.ctrlKey || e.metaKey) && row.entry.kind !== 'folder') {
+                        openTab(row.entry.path)
+                        return
+                      }
                       selectPath(row.entry.path)
                       if (row.entry.kind === 'folder') toggleExpanded(row.entry.path)
                     }}
