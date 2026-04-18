@@ -12,10 +12,15 @@ import {
   type EmbedExtract
 } from '@renderer/lib/transclusion'
 import { extractMermaid, type MermaidExtract } from '@renderer/lib/mermaidBlocks'
+import {
+  extractExcalidraw,
+  type ExcalidrawExtract
+} from '@renderer/lib/excalidrawBlocks'
 import { useIndexStore } from '@renderer/stores/index'
 import { ViewRenderer } from '../Views/ViewRenderer'
 import { EmbeddedDocument, MAX_EMBED_DEPTH } from './EmbeddedDocument'
 import { MermaidBlock } from './MermaidBlock'
+import { ExcalidrawBlock } from './ExcalidrawBlock'
 
 const COPY_ICON_SVG =
   '<svg class="icon-copy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
@@ -76,14 +81,16 @@ type Segment =
   | { type: 'view'; id: string }
   | { type: 'embed'; id: string }
   | { type: 'mermaid'; id: string }
+  | { type: 'excalidraw'; id: string }
 
 const COMBINED_RE =
-  /<p>\s*%%WIKIVIEW-(VIEW|EMBED|MERMAID):(wv-(?:view|embed|mermaid)-\d+)%%\s*<\/p>|%%WIKIVIEW-(VIEW|EMBED|MERMAID):(wv-(?:view|embed|mermaid)-\d+)%%/g
+  /<p>\s*%%WIKIVIEW-(VIEW|EMBED|MERMAID|EXCALIDRAW):(wv-(?:view|embed|mermaid|excalidraw)-\d+)%%\s*<\/p>|%%WIKIVIEW-(VIEW|EMBED|MERMAID|EXCALIDRAW):(wv-(?:view|embed|mermaid|excalidraw)-\d+)%%/g
 
-function kindToType(raw: string): 'view' | 'embed' | 'mermaid' {
+function kindToType(raw: string): 'view' | 'embed' | 'mermaid' | 'excalidraw' {
   const k = raw.toLowerCase()
   if (k === 'view') return 'view'
   if (k === 'mermaid') return 'mermaid'
+  if (k === 'excalidraw') return 'excalidraw'
   return 'embed'
 }
 
@@ -127,6 +134,7 @@ export function MarkdownPreview({
   const [embeddedViews, setEmbeddedViews] = useState<EmbeddedViewExtract['views']>([])
   const [embeds, setEmbeds] = useState<EmbedExtract['embeds']>([])
   const [mermaidBlocks, setMermaidBlocks] = useState<MermaidExtract['blocks']>([])
+  const [excalidrawBlocks, setExcalidrawBlocks] = useState<ExcalidrawExtract['blocks']>([])
   const documents = useIndexStore((s) => s.documents)
 
   const currentDocPath = useMemo(() => docDir + '/_.md', [docDir])
@@ -148,11 +156,13 @@ export function MarkdownPreview({
     void (async () => {
       try {
         const mermaidExtract = extractMermaid(body)
-        const viewExtract = extractEmbeddedViews(mermaidExtract.body)
+        const excalidrawExtract = extractExcalidraw(mermaidExtract.body)
+        const viewExtract = extractEmbeddedViews(excalidrawExtract.body)
         const embedExtract = extractEmbeds(viewExtract.body, currentDocPath, documents)
         const rendered = await renderMarkdown(embedExtract.body)
         if (!cancelled) {
           setMermaidBlocks(mermaidExtract.blocks)
+          setExcalidrawBlocks(excalidrawExtract.blocks)
           setEmbeddedViews(viewExtract.views)
           setEmbeds(embedExtract.embeds)
           setRawHtml(rendered)
@@ -234,6 +244,18 @@ export function MarkdownPreview({
           const entry = mermaidBlocks.find((b) => b.id === seg.id)
           if (!entry) return null
           return <MermaidBlock key={`m-${i}`} id={entry.id} source={entry.source} />
+        }
+        if (seg.type === 'excalidraw') {
+          const entry = excalidrawBlocks.find((b) => b.id === seg.id)
+          if (!entry) return null
+          return (
+            <ExcalidrawBlock
+              key={`x-${i}`}
+              file={entry.file}
+              docDir={docDir}
+              workspaceRoot={workspaceRoot}
+            />
+          )
         }
         if (seg.type === 'view') {
           const entry = embeddedViews.find((v) => v.id === seg.id)

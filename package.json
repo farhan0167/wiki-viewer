@@ -46,6 +46,7 @@
     "@codemirror/view": "^6.41.0",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
+    "@excalidraw/excalidraw": "^0.18.0",
     "@shikijs/rehype": "^4.0.2",
     "@tanstack/react-virtual": "^3.13.23",
     "@uiw/codemirror-theme-github": "^4.25.9",
