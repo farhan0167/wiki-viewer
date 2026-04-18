@@ -114,7 +114,7 @@ export function ContentPane({
               onNavigate={navigateToPath}
             />
           ) : viewTarget?.kind === 'asset' ? (
-            <AssetPane entry={viewTarget.entry} />
+            <AssetPane entry={viewTarget.entry} externalChangeToken={externalChangeToken} />
           ) : viewTarget?.kind === 'database' ? (
             <DatabasePane
               dirPath={viewTarget.dirPath}

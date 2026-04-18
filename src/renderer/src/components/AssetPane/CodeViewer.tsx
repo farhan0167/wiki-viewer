@@ -43,6 +43,9 @@ function useIsDark(): boolean {
 
 interface Props {
   entry: AssetEntry
+  /** Increments when chokidar reports the tree changed; CodeViewer uses it
+   *  to decide whether to re-read the file from disk. Mirrors DocumentPane. */
+  externalChangeToken: number
 }
 
 const MAX_BYTES = 2_000_000 // Above this we fall back to read-only plain text.
@@ -52,7 +55,7 @@ type Status =
   | { kind: 'ready'; text: string }
   | { kind: 'tooBig'; text: string }
 
-export function CodeViewer({ entry }: Props): ReactNode {
+export function CodeViewer({ entry, externalChangeToken }: Props): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const wrapCompartmentRef = useRef(new Compartment())
@@ -68,6 +71,9 @@ export function CodeViewer({ entry }: Props): ReactNode {
   const [wrap, setWrap] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [conflict, setConflict] = useState<{ newDiskText: string } | null>(null)
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
 
   // Load file content when the path changes.
   useEffect(() => {
@@ -75,6 +81,7 @@ export function CodeViewer({ entry }: Props): ReactNode {
     setStatus({ kind: 'loading' })
     setError(null)
     setDirty(false)
+    setConflict(null)
 
     void (async () => {
       try {
@@ -93,6 +100,60 @@ export function CodeViewer({ entry }: Props): ReactNode {
       cancelled = true
     }
   }, [entry.path])
+
+  // React to filesystem changes from the watcher. Mirrors DocumentPane: if
+  // the editor is clean, swap in the new disk content; if dirty, surface a
+  // conflict banner so the user chooses which side wins.
+  const lastSeenToken = useRef(externalChangeToken)
+  useEffect(() => {
+    if (externalChangeToken === lastSeenToken.current) return
+    lastSeenToken.current = externalChangeToken
+    if (status.kind === 'loading') return
+    ;(async () => {
+      try {
+        const raw = await window.api.file.readText(entry.path)
+        if (raw === savedTextRef.current) return
+        if (dirtyRef.current) {
+          setConflict({ newDiskText: raw })
+          return
+        }
+        savedTextRef.current = raw
+        const view = viewRef.current
+        if (view) {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: raw }
+          })
+          setDirty(false)
+        } else {
+          setStatus(
+            raw.length > MAX_BYTES ? { kind: 'tooBig', text: raw } : { kind: 'ready', text: raw }
+          )
+        }
+      } catch {
+        // File may have been deleted — ignore; workspace tree update will re-select.
+      }
+    })()
+  }, [externalChangeToken, entry.path, status.kind])
+
+  const resolveConflict = (keep: 'mine' | 'disk'): void => {
+    if (!conflict) return
+    const view = viewRef.current
+    if (keep === 'disk') {
+      savedTextRef.current = conflict.newDiskText
+      if (view) {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: conflict.newDiskText }
+        })
+      }
+      setDirty(false)
+    } else {
+      // Keep editor contents; treat disk as the new base so a subsequent save
+      // overwrites it with the user's version.
+      savedTextRef.current = conflict.newDiskText
+      setDirty(view ? view.state.doc.toString() !== conflict.newDiskText : true)
+    }
+    setConflict(null)
+  }
 
   // Build the CodeMirror editor once the host div is mounted and text is loaded.
   useEffect(() => {
@@ -236,9 +297,13 @@ export function CodeViewer({ entry }: Props): ReactNode {
     viewRef.current = view
 
     return () => {
-      // Flush any pending edits before tearing down.
-      const text = view.state.doc.toString()
-      if (text !== savedTextRef.current) {
+      // Only flush if the editor actually has unsaved edits. Previously we
+      // compared against `savedTextRef` unconditionally, which clobbered
+      // external writes (e.g. edits made by Claude in the terminal): the
+      // watcher would re-render the pane, unmount fired, and we'd write the
+      // now-stale editor doc back over the new disk contents.
+      if (dirtyRef.current) {
+        const text = view.state.doc.toString()
         void window.api.file.writeText(pathRef.current, text).catch(() => {})
         savedTextRef.current = text
       }
@@ -302,6 +367,25 @@ export function CodeViewer({ entry }: Props): ReactNode {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
+      {conflict && (
+        <div className="flex items-center justify-between border-y border-[var(--c-border)] bg-[var(--c-bg-muted)] px-4 py-2 text-[12.5px] text-[var(--c-text)]">
+          <span>File changed on disk while you had unsaved edits.</span>
+          <div className="flex gap-2">
+            <button
+              onClick={() => resolveConflict('disk')}
+              className="rounded border border-[var(--c-border-strong)] px-2 py-0.5 hover:bg-[var(--c-bg-hover)]"
+            >
+              Reload from disk
+            </button>
+            <button
+              onClick={() => resolveConflict('mine')}
+              className="rounded border border-[var(--c-border-strong)] px-2 py-0.5 hover:bg-[var(--c-bg-hover)]"
+            >
+              Keep my changes
+            </button>
+          </div>
+        </div>
+      )}
       <div className="flex-1 overflow-hidden bg-[var(--c-bg-muted)]">
         {status.kind === 'loading' ? (
           <div className="p-6 text-[13px] text-[var(--c-text-soft)]">Loading…</div>

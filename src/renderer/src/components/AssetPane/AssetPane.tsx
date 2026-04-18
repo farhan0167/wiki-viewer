@@ -9,9 +9,10 @@ import { UnknownViewer } from './UnknownViewer'
 
 interface Props {
   entry: AssetEntry
+  externalChangeToken: number
 }
 
-export function AssetPane({ entry }: Props): ReactNode {
+export function AssetPane({ entry, externalChangeToken }: Props): ReactNode {
   const kind = useMemo(() => classifyAsset(entry.ext), [entry.ext])
 
   return (
@@ -23,7 +24,7 @@ export function AssetPane({ entry }: Props): ReactNode {
       <div className="flex-1 overflow-hidden">
         {kind === 'image' && <ImageViewer entry={entry} />}
         {kind === 'pdf' && <PdfViewer entry={entry} />}
-        {kind === 'code' && <CodeViewer entry={entry} />}
+        {kind === 'code' && <CodeViewer entry={entry} externalChangeToken={externalChangeToken} />}
         {kind === 'unknown' && <UnknownViewer entry={entry} />}
       </div>
     </div>
