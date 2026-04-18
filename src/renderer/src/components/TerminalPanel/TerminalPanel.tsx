@@ -96,6 +96,23 @@ function ensureXterm(id: string, host: HTMLDivElement): XtermEntry {
     theme: getTheme(),
     allowProposedApi: true
   })
+  // Ctrl+C is SIGINT in a terminal, so copy uses Ctrl+Shift+C (Cmd+C on mac).
+  // Paste is handled by Electron/the shell's default binding — don't intercept it here.
+  // Returning false tells xterm to swallow the event instead of forwarding to the pty.
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== 'keydown') return true
+    const mac = navigator.platform.toUpperCase().includes('MAC')
+    const mod = mac ? e.metaKey : e.ctrlKey && e.shiftKey
+    if (!mod) return true
+    if (e.key.toLowerCase() === 'c') {
+      const sel = term.getSelection()
+      if (sel) {
+        void navigator.clipboard.writeText(sel)
+        return false
+      }
+    }
+    return true
+  })
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.loadAddon(new WebLinksAddon())
