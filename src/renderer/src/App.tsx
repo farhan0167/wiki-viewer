@@ -15,7 +15,7 @@ import { TerminalPanel } from './components/TerminalPanel/TerminalPanel'
 import { ContentPane } from './components/ContentPane/ContentPane'
 import { PaneSplitter } from './components/ContentPane/PaneSplitter'
 import { useTerminalStore } from './stores/terminal'
-import { findDocumentByFilePath, findEntryByPath } from './lib/tree'
+import { navigateToPath as navigateToPathHelper } from './lib/navigate'
 
 function App(): React.JSX.Element {
   const workspace = useWorkspaceStore((s) => s.workspace)
@@ -26,7 +26,6 @@ function App(): React.JSX.Element {
   const setTree = useWorkspaceStore((s) => s.setTree)
   const setWorkspaceName = useWorkspaceStore((s) => s.setName)
   const setError = useWorkspaceStore((s) => s.setError)
-  const selectPath = useWorkspaceStore((s) => s.selectPath)
   const goBack = useWorkspaceStore((s) => s.goBack)
   const goForward = useWorkspaceStore((s) => s.goForward)
   const setActivePane = useWorkspaceStore((s) => s.setActivePane)
@@ -166,18 +165,7 @@ function App(): React.JSX.Element {
 
   // Command-palette navigation targets the currently-active pane.
   const navigateToPath = (absPath: string): void => {
-    if (!workspace) return
-    const doc = findDocumentByFilePath(workspace.tree, absPath)
-    if (doc) {
-      selectPath(doc.path)
-      return
-    }
-    const entry = findEntryByPath(workspace.tree, absPath)
-    if (entry) {
-      selectPath(entry.path)
-    } else {
-      setError(`Not found: ${absPath}`)
-    }
+    navigateToPathHelper(absPath)
   }
 
   // Stable ref so the nav listener effect doesn't need to rebind every render.

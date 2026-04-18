@@ -10,6 +10,8 @@ import {
   XCircle
 } from 'lucide-react'
 import { dirname } from '@renderer/lib/path'
+import { findDatabaseAncestor } from '@renderer/lib/tree'
+import { navigateToPath } from '@renderer/lib/navigate'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
 import { useWorkspaceStore, useSelectedPath } from '@renderer/stores/workspace'
@@ -99,7 +101,7 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
         kind: req.kind,
         name
       })
-      selectPath(result.path)
+      navigateToPath(result.path)
     } catch (err) {
       setError((err as Error).message)
     }
@@ -108,10 +110,27 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
   const handleRename = async (entry: Entry, newName: string): Promise<void> => {
     setRenamingPath(null)
     if (!newName || newName === entry.name) return
+    // When the renamed entry is the current selection, pre-navigate to the
+    // predicted path so setTree + selectPath batch into one React render,
+    // avoiding the empty "Select a document" flash.
+    const wasSelected =
+      selectedPath != null &&
+      (selectedPath === entry.path || selectedPath.startsWith(entry.path + '/'))
+    // Mirror the main-process rule: flat `.md` files keep their extension
+    // even if the user-typed name doesn't include it. Other entries (bundles,
+    // databases, assets) use the name as typed.
+    const preservesMd =
+      entry.path.toLowerCase().endsWith('.md') && !newName.toLowerCase().endsWith('.md')
+    const targetName = preservesMd ? `${newName}.md` : newName
+    const predicted = `${dirname(entry.path)}/${targetName}`
+    if (wasSelected) navigateToPath(predicted)
     try {
       const result = await window.api.entry.rename({ path: entry.path, newName })
-      selectPath(result.path)
+      // Only re-navigate if we didn't pre-navigate, or the server's
+      // normalized path differs from our prediction (rare — path normalization).
+      if (!wasSelected || result.path !== predicted) navigateToPath(result.path)
     } catch (err) {
+      if (wasSelected) navigateToPath(entry.path)
       setError((err as Error).message)
     }
   }
@@ -133,9 +152,20 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
       danger: true
     })
     if (!ok) return
+    // If the entry being deleted is (or contains) the current selection,
+    // we need to pick a sensible follow-up selection. For rows inside a
+    // database, fall back to the owning database view rather than the
+    // empty "Select a document" screen.
+    const selectionAffected =
+      selectedPath === entry.path ||
+      (selectedPath != null && selectedPath.startsWith(entry.path + '/'))
+    const fallbackPath: string | null =
+      selectionAffected && workspace
+        ? (findDatabaseAncestor(workspace.tree, entry.path)?.path ?? null)
+        : null
     try {
       await window.api.entry.delete({ path: entry.path })
-      if (selectedPath === entry.path) selectPath(null)
+      if (selectionAffected) selectPath(fallbackPath)
     } catch (err) {
       setError((err as Error).message)
     }

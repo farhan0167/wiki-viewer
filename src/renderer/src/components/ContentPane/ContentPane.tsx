@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { X, SplitSquareHorizontal } from 'lucide-react'
 import { dirname } from '../../lib/path'
 import { useWorkspaceStore, type Pane } from '../../stores/workspace'
-import { findDocumentByFilePath, findEntryByPath } from '../../lib/tree'
+import { findEntryByPath } from '../../lib/tree'
+import { navigateToPath as navigateToPathHelper } from '../../lib/navigate'
 import { DocumentPane } from '../DocumentPane/DocumentPane'
 import { AssetPane } from '../AssetPane/AssetPane'
 import { DatabasePane } from '../DatabasePane/DatabasePane'
@@ -32,8 +33,6 @@ export function ContentPane({
   onClose
 }: Props): React.JSX.Element {
   const workspace = useWorkspaceStore((s) => s.workspace)
-  const selectPath = useWorkspaceStore((s) => s.selectPath)
-  const setError = useWorkspaceStore((s) => s.setError)
 
   const viewTarget = useMemo(() => {
     if (!workspace || !pane.selectedPath) return null
@@ -65,18 +64,7 @@ export function ContentPane({
   }, [workspace, pane.selectedPath])
 
   const navigateToPath = (absPath: string): void => {
-    if (!workspace) return
-    const doc = findDocumentByFilePath(workspace.tree, absPath)
-    if (doc) {
-      selectPath(doc.path, pane.id)
-      return
-    }
-    const entry = findEntryByPath(workspace.tree, absPath)
-    if (entry) {
-      selectPath(entry.path, pane.id)
-    } else {
-      setError(`Not found: ${absPath}`)
-    }
+    navigateToPathHelper(absPath, pane.id)
   }
 
   return (

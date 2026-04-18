@@ -7,7 +7,7 @@ import { Outline } from './Outline'
 import { Backlinks, BrokenLinksStrip } from './Backlinks'
 import { PreviewFindBar } from './PreviewFindBar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
-import { basename } from '../../lib/path'
+import { basename, dirname } from '../../lib/path'
 import { extractHeadings } from '@renderer/lib/headings'
 
 type Mode = 'preview' | 'source' | 'split'
@@ -212,6 +212,14 @@ export function DocumentPane({
       return
     }
     const desiredName = isBundle ? trimmed : `${trimmed}.md`
+    // Predict the new path so we can navigate *before* the IPC returns.
+    // Without this, the store briefly holds (new tree, old selectedPath)
+    // between setTree and selectPath — rendering a blank "no document"
+    // flash during rename. The main process normalizes to POSIX via
+    // toPosix(join(parent, newName)); mirror that here.
+    const predictedNewPath = `${dirname(renameTargetPath)}/${desiredName}`
+    const prevSelectedPath = renameTargetPath
+    onNavigate(predictedNewPath)
     let newPath: string
     try {
       const result = await window.api.entry.rename({
@@ -220,13 +228,17 @@ export function DocumentPane({
       })
       newPath = result.path
     } catch (err) {
+      // Rename failed — put the selection back on the original file.
+      onNavigate(prevSelectedPath)
       setError((err as Error).message)
       return
     }
-    // Rename succeeded — write frontmatter to the *new* path, then navigate.
-    // Writing to `filePath` here is wrong: that's the old path. For a flat
-    // doc the index file moved with the rename; for a bundle the index is
-    // still inside the (now-renamed) directory.
+    // If the server-normalized path differs from our prediction, re-navigate.
+    if (newPath !== predictedNewPath) onNavigate(newPath)
+    // Write frontmatter to the *new* path. Writing to `filePath` here is
+    // wrong: that's the old path. For a flat doc the index file moved with
+    // the rename; for a bundle the index is still inside the (now-renamed)
+    // directory.
     const newFilePath = isBundle ? `${newPath}/${basename(filePath)}` : newPath
     try {
       const result = await window.api.file.writeFrontmatter(newFilePath, {
@@ -237,7 +249,6 @@ export function DocumentPane({
     } catch (err) {
       setError((err as Error).message)
     }
-    onNavigate(newPath)
   }
 
   /**

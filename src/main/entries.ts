@@ -132,13 +132,22 @@ export async function renameEntry(
   args: RenameEntryArgs
 ): Promise<{ path: string }> {
   assertInsideRoot(root, args.path)
-  assertValidName(args.newName)
+  // Preserve the markdown extension when renaming a `.md` file. Callers
+  // (inline sidebar rename, etc.) typically pass the display name without
+  // `.md`; dropping the extension would demote the doc to an extensionless
+  // asset.
+  const sourceEndsWithMd = args.path.toLowerCase().endsWith('.md')
+  const newName =
+    sourceEndsWithMd && !args.newName.toLowerCase().endsWith('.md')
+      ? `${args.newName}.md`
+      : args.newName
+  assertValidName(newName)
 
   const parent = dirname(args.path)
-  const target = join(parent, args.newName)
+  const target = join(parent, newName)
   assertInsideRoot(root, target)
 
-  if (existsSync(target)) throw new Error(`${args.newName} already exists`)
+  if (existsSync(target)) throw new Error(`${newName} already exists`)
   await fs.rename(args.path, target)
   // Normalize to POSIX so renderer lookups (tree, index) — which are all
   // POSIX-keyed — can find the renamed entry without path-style drift.
