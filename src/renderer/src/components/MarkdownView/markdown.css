@@ -271,6 +271,16 @@
   height: auto;
 }
 
+/* ─── Excalidraw expand ─── */
+.markdown-excalidraw {
+  transition: width 0.2s ease, margin-left 0.2s ease;
+}
+.markdown-excalidraw[data-expanded='true'] {
+  width: min(1400px, calc(100vw - 96px));
+  margin-left: 50%;
+  transform: translateX(-50%);
+}
+
 /* ─── Horizontal rule ─── */
 .markdown-body hr {
   border: none;

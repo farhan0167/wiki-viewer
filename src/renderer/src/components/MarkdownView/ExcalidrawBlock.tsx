@@ -48,7 +48,9 @@ export function ExcalidrawBlock({ file, docDir, workspaceRoot }: Props): ReactNo
   const [error, setError] = useState<string | null>(null)
   const [initialData, setInitialData] = useState<ExcalidrawInitialDataState | null>(null)
   const [expanded, setExpanded] = useState(false)
+  const [height, setHeight] = useState(420)
   const [theme, setTheme] = useState<'light' | 'dark'>(currentTheme())
+  const resizingRef = useRef(false)
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null)
   const saveTimer = useRef<number | null>(null)
   const lastSerialized = useRef<string>('')
@@ -166,11 +168,30 @@ export function ExcalidrawBlock({ file, docDir, workspaceRoot }: Props): ReactNo
     )
   }
 
+  const onResizeDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    resizingRef.current = true
+    const startY = e.clientY
+    const startH = height
+    const onMove = (ev: MouseEvent): void => {
+      if (!resizingRef.current) return
+      const next = startH + (ev.clientY - startY)
+      setHeight(Math.min(Math.max(next, 180), Math.round(window.innerHeight * 0.9)))
+    }
+    const onUp = (): void => {
+      resizingRef.current = false
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }, [height])
+
   return (
     <figure
       className="markdown-excalidraw group relative my-4 overflow-hidden rounded-md border border-[var(--c-border)] bg-[var(--c-bg)]"
       data-expanded={expanded ? 'true' : undefined}
-      style={{ height: expanded ? '80vh' : 420 }}
+      style={{ height }}
     >
       {loaded && initialData ? (
         fileExists ? (
@@ -206,11 +227,19 @@ export function ExcalidrawBlock({ file, docDir, workspaceRoot }: Props): ReactNo
         type="button"
         onClick={() => setExpanded((v) => !v)}
         aria-label={expanded ? 'Collapse drawing' : 'Expand drawing'}
-        title={expanded ? 'Collapse' : 'Expand'}
+        title={expanded ? 'Collapse width' : 'Expand width'}
         className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded border border-[var(--c-border)] bg-[var(--c-bg)] text-[var(--c-text-soft)] opacity-0 shadow-sm transition hover:text-[var(--c-text)] group-hover:opacity-100 focus:opacity-100"
       >
         {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
       </button>
+      <div
+        onMouseDown={onResizeDown}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize drawing height"
+        title="Drag to resize"
+        className="absolute bottom-0 left-0 right-0 z-10 h-[6px] cursor-row-resize hover:bg-[var(--c-accent-soft)]"
+      />
     </figure>
   )
 }
