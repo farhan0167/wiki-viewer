@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react'
-import { EditorState } from '@codemirror/state'
+import { EditorState, EditorSelection } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import {
@@ -27,6 +27,10 @@ interface Props {
 export interface MarkdownEditorHandle {
   /** Open CodeMirror's built-in find panel. */
   openFind(): void
+  /** Scroll the editor so line `n` (zero-based) is near the top of the
+   *  viewport. Used by split-mode scroll sync. No-ops when the editor is
+   *  unmounted or `n` is out of range. */
+  scrollToLine(n: number): void
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
@@ -38,6 +42,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   const onChangeRef = useRef(onChange)
   const onBlurRef = useRef(onBlur)
   const onSaveRef = useRef(onSaveHotkey)
+  // scrollToLine may be called before the CodeMirror view finishes
+  // initializing (e.g. right after a Preview → Split mode switch, where the
+  // editor mounts fresh). Buffer the request and flush it once the view
+  // exists so the user lands where they were reading.
+  const pendingScrollLineRef = useRef<number | null>(null)
 
   // Keep callback refs fresh without rebuilding the editor.
   useEffect(() => {
@@ -56,6 +65,15 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       if (!v) return
       v.focus()
       openSearchPanel(v)
+    },
+    scrollToLine: (n: number) => {
+      const v = viewRef.current
+      if (!v) {
+        // View not ready yet — remember and flush on init.
+        pendingScrollLineRef.current = n
+        return
+      }
+      applyScrollToLine(v, n)
     }
   }))
 
@@ -164,6 +182,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     const view = new EditorView({ state, parent: hostRef.current })
     viewRef.current = view
 
+    // Flush any scroll-to-line request that came in before the view existed.
+    // Defer one frame so CodeMirror has a chance to measure after mount.
+    const pending = pendingScrollLineRef.current
+    if (pending != null) {
+      pendingScrollLineRef.current = null
+      requestAnimationFrame(() => {
+        if (viewRef.current === view) applyScrollToLine(view, pending)
+      })
+    }
+
     return () => {
       view.destroy()
       viewRef.current = null
@@ -174,3 +202,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
 
   return <div ref={hostRef} className="h-full w-full overflow-hidden" />
 })
+
+function applyScrollToLine(view: EditorView, n: number): void {
+  // CodeMirror lines are 1-indexed; clamp to doc bounds so a stale line
+  // number (e.g. after a rename/reload race) doesn't throw.
+  const target = Math.max(1, Math.min(n + 1, view.state.doc.lines))
+  const pos = view.state.doc.line(target).from
+  view.dispatch({
+    selection: EditorSelection.cursor(pos),
+    effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 16 })
+  })
+}

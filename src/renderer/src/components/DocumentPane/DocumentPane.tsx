@@ -8,6 +8,7 @@ import { Backlinks, BrokenLinksStrip } from './Backlinks'
 import { PreviewFindBar } from './PreviewFindBar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { basename } from '../../lib/path'
+import { extractHeadings } from '@renderer/lib/headings'
 
 type Mode = 'preview' | 'source' | 'split'
 
@@ -239,6 +240,40 @@ export function DocumentPane({
     onNavigate(newPath)
   }
 
+  /**
+   * When the user leaves preview-only mode for split/source, drop the editor
+   * at whatever heading was topmost in the preview. Without this, the editor
+   * always starts at line 1 — jarring when the user was deep in a long doc.
+   *
+   * Sync granularity is one heading: we don't try to match arbitrary scroll
+   * offsets between preview (variable-height rendered HTML) and source
+   * (uniform CodeMirror lines). Heading landmarks are robust, cheap, and
+   * match the user's mental map of the document.
+   */
+  const changeMode = (next: Mode): void => {
+    if (next === mode) return
+    const leavingPreviewOnly = mode === 'preview' && next !== 'preview'
+    let targetLine: number | null = null
+    if (leavingPreviewOnly && previewScrollEl) {
+      // Prefer heading-level sync (precise). Fall back to proportional
+      // scroll when no heading is in play — heading-less sections, or the
+      // intro region above the first heading.
+      targetLine = findTopmostVisibleHeadingLine(previewScrollEl, body)
+      if (targetLine == null) {
+        targetLine = proportionalSourceLine(previewScrollEl, body)
+      }
+    }
+    setMode(next)
+    if (targetLine != null) {
+      // Schedule after the commit so editorRef is populated (React sets it
+      // during commit; we run after). MarkdownEditor buffers the request if
+      // its CodeMirror view hasn't finished initializing yet, so this is
+      // safe even when the editor is mounting fresh from a Preview-only
+      // previous state.
+      requestAnimationFrame(() => editorRef.current?.scrollToLine(targetLine!))
+    }
+  }
+
   return (
     <div className="flex h-full w-full flex-col bg-[var(--c-bg)]">
       {/* Minimal top chrome */}
@@ -249,7 +284,7 @@ export function DocumentPane({
           {saving && <span className="text-[var(--c-text-soft)]">saving…</span>}
         </div>
         <div className="flex items-center gap-2">
-          <SegmentedMode mode={mode} onChange={setMode} />
+          <SegmentedMode mode={mode} onChange={changeMode} />
           {mode !== 'source' && (
             <button
               onClick={() => setOutlineOpen((o) => !o)}
@@ -412,6 +447,67 @@ function TitleInput({
       className="w-full resize-none overflow-hidden border-none bg-transparent font-[var(--font-serif)] text-[40px] font-bold leading-[1.3] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
     />
   )
+}
+
+/**
+ * Return the source line of the topmost heading currently visible in the
+ * preview's scroll container, or null if none visible. Used to preserve the
+ * user's reading position when switching from Preview to Split/Source.
+ *
+ * We match preview headings to source headings by *position* (Nth h1/h2/…
+ * in the rendered DOM corresponds to the Nth heading parsed from the source
+ * body). The Outline component already relies on this invariant; we skip
+ * headings inside transcluded embeds for the same reason — they're not in
+ * our parsed heading list.
+ */
+function findTopmostVisibleHeadingLine(
+  scrollContainer: HTMLElement,
+  body: string
+): number | null {
+  const headings = extractHeadings(body)
+  if (headings.length === 0) return null
+  const all = scrollContainer.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')
+  const topLevel: HTMLElement[] = []
+  all.forEach((el) => {
+    if (el.closest('.wikiview-embed-child')) return
+    topLevel.push(el)
+  })
+  const count = Math.min(topLevel.length, headings.length)
+  if (count === 0) return null
+  const containerTop = scrollContainer.getBoundingClientRect().top
+  // Pick the last heading whose top edge is above (or at) the viewport top.
+  // That's the heading the user is "inside" — not the next one below the
+  // fold, which would scroll the editor past what they were reading.
+  let best: number | null = null
+  for (let i = 0; i < count; i++) {
+    const rect = topLevel[i].getBoundingClientRect()
+    if (rect.top - containerTop <= 1) {
+      best = i
+    } else {
+      break
+    }
+  }
+  // Nothing above the fold: user is still before the first heading, so
+  // heading-based sync would jump past their reading position. Signal
+  // "no heading applies" so the caller can fall back to proportional.
+  if (best == null) return null
+  return headings[best].line
+}
+
+/**
+ * Fallback for heading-less sections: map the preview's scroll fraction
+ * onto the source body's line count. Rough but always-works, and degrades
+ * gracefully for short docs. Only used when no heading landmark is usable.
+ */
+function proportionalSourceLine(
+  scrollContainer: HTMLElement,
+  body: string
+): number {
+  const scrollable = scrollContainer.scrollHeight - scrollContainer.clientHeight
+  const ratio = scrollable > 0 ? scrollContainer.scrollTop / scrollable : 0
+  const clamped = Math.max(0, Math.min(1, ratio))
+  const totalLines = body.split('\n').length
+  return Math.floor(clamped * Math.max(0, totalLines - 1))
 }
 
 // Path-safety check shared by flat-doc and bundle renames. We refuse —

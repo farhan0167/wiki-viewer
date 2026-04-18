@@ -1,49 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-
-interface Heading {
-  id: string
-  level: number
-  text: string
-}
+import { extractHeadings } from '@renderer/lib/headings'
 
 interface Props {
   body: string
   /** Container whose headings we should track. Provide the scrollable element. */
   scrollContainer: HTMLElement | null
-}
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-}
-
-function extractHeadings(body: string): Heading[] {
-  const out: Heading[] = []
-  const seen = new Map<string, number>()
-  const lines = body.split('\n')
-  let inFence = false
-  for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence
-      continue
-    }
-    if (inFence) continue
-    const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
-    if (!m) continue
-    const level = m[1].length
-    const text = m[2].trim()
-    let id = slugify(text)
-    if (!id) continue
-    const n = seen.get(id) ?? 0
-    seen.set(id, n + 1)
-    if (n > 0) id = `${id}-${n}`
-    out.push({ id, level, text })
-  }
-  return out
 }
 
 export function Outline({ body, scrollContainer }: Props): ReactNode {
