@@ -10,13 +10,33 @@ No database server, no lock-in. Built with Electron, React, and TypeScript.
 
 ## Core concepts
 
-- **Documents** — every `.md` file is a document. Base frontmatter keys (`title`, `created`, `updated`, `tags`) are implicit; custom keys (e.g. `status`, `difficulty`, `last_reviewed`) are user-defined and their types live in `.wikiview/schema.json`.
-- **Bundles** — a folder that behaves as one document in the sidebar. Marked by a direct-child `.md` with `wikiview.role: index` in frontmatter. Use bundles when a topic grows multi-file (notes + attachments + sub-docs).
-- **Databases** — a folder with a `.wvdb.json` view definition. Child `.md` files are queryable rows. Views (table, board, list, gallery) are configured in the UI with filters, sorts, and groupings.
-- **Links and transclusions** — inline markdown links `[text](path.md)` are tracked with automatic backlinks and broken-link warnings. `![[target]]` transcludes another doc's body inline (depth capped at 3).
-- **Embedded views** — a ` ```wikiview-view ` fenced block inside a document renders a live query result against the workspace, scoped by default to the host doc's directory.
-- **Integrated terminal** — a pty-backed terminal panel rooted at the workspace. Launch `claude`, run scripts, or grep your own knowledge base — without leaving the app.
-- **Sync** — optional cross-device sync with a `.wikiviewignore` file (gitignore syntax) to exclude non-markdown artifacts. Built-in ignores cover `.git`, `node_modules`, `.wikiview`, `.DS_Store`, and all dotfiles.
+### Documents
+
+Every `.md` file is a document. Base frontmatter keys (`title`, `created`, `updated`, `tags`) are implicit; custom keys (e.g. `status`, `difficulty`, `last_reviewed`) are user-defined and their types live in `.wikiview/schema.json`.
+
+### Bundles
+
+A folder that behaves as one document in the sidebar. Marked by a direct-child `.md` with `wikiview.role: index` in frontmatter. Use bundles when a topic grows multi-file — notes plus attachments plus sub-docs.
+
+### Databases
+
+A folder with a `.wvdb.json` view definition. Child `.md` files are queryable rows. Views (table, board, list, gallery) are configured in the UI with filters, sorts, and groupings.
+
+### Links and transclusions
+
+Inline markdown links `[text](path.md)` are tracked with automatic backlinks and broken-link warnings. `![[target]]` transcludes another doc's body inline (depth capped at 3).
+
+### Embedded views
+
+A ` ```wikiview-view ` fenced block inside a document renders a live query result against the workspace, scoped by default to the host doc's directory.
+
+### Integrated terminal
+
+A pty-backed terminal panel rooted at the workspace. Launch `claude`, run scripts, or grep your own knowledge base — without leaving the app.
+
+### Sync
+
+Optional cross-device sync with a `.wikiviewignore` file (gitignore syntax) to exclude non-markdown artifacts. Built-in ignores cover `.git`, `node_modules`, `.wikiview`, `.DS_Store`, and all dotfiles.
 
 ## Example use case: LeetCode practice tracker
 
