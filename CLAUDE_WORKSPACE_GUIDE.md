@@ -59,7 +59,7 @@ Use this to edit rows (plain `.md` files) sensibly: if the view groups by `statu
 
 **Inline markdown links** `[text](path/to/doc.md)` are tracked — the app computes backlinks and broken-link warnings automatically. Relative paths resolve from the current doc's dir; absolute `/…` from the workspace root. Links inside code blocks are ignored. When you rename or move a doc, update inbound links.
 
-**Transclusions** `![[target]]` embed another doc's body inline. Target resolves by: relative path → bundle index at `<dir>/<target>/index.md` → workspace-wide filename match. Depth capped at 10.
+**Transclusions** `![[target]]` embed another doc's body inline. Target resolves by: relative path → bundle index at `<dir>/<target>/index.md` (literal `index.md`) → workspace-wide filename match. Recursion depth capped at 3.
 
 ### Embedded views
 
