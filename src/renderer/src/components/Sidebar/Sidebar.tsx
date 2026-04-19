@@ -305,6 +305,13 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
       onSelect: () => void window.api.entry.revealInFileManager(entry.path)
     })
     items.push({
+      label: 'Open in VS Code',
+      onSelect: () =>
+        void window.api.shell.openInVSCode(entry.path).catch((err) => {
+          setError((err as Error).message)
+        })
+    })
+    items.push({
       label: 'Move to trash',
       danger: true,
       onSelect: () => void handleDelete(entry)

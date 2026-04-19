@@ -352,6 +352,36 @@ function registerIpc(): void {
     if (err) throw new Error(err)
   })
 
+  ipcMain.handle(IpcChannels.shellOpenInVSCode, async (_event, path: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    assertInsideRoot(activeRoot, path)
+    const { spawn } = await import('child_process')
+    // Windows ships the CLI as code.cmd, which requires shell resolution.
+    const useShell = process.platform === 'win32'
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('code', [path], {
+        detached: true,
+        stdio: 'ignore',
+        shell: useShell
+      })
+      child.once('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') {
+          reject(
+            new Error(
+              "VS Code CLI not found. In VS Code, run \"Shell Command: Install 'code' command in PATH\"."
+            )
+          )
+        } else {
+          reject(err)
+        }
+      })
+      child.once('spawn', () => {
+        child.unref()
+        resolve()
+      })
+    })
+  })
+
   ipcMain.handle(IpcChannels.schemaRead, async () => {
     if (!activeRoot) throw new Error('No active workspace')
     return readSchema(activeRoot)

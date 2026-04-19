@@ -549,6 +549,8 @@ export interface WikiViewApi {
   shell: {
     /** Opens a file with the OS default application. Path must be inside the workspace. */
     openPath(path: string): Promise<void>
+    /** Opens a file or directory in VS Code via the `code` CLI. Path must be inside the workspace. */
+    openInVSCode(path: string): Promise<void>
   }
 
   index: {
@@ -685,6 +687,7 @@ export const IpcChannels = {
   schemaWrite: 'wikiview:schema.write',
 
   shellOpenPath: 'wikiview:shell.openPath',
+  shellOpenInVSCode: 'wikiview:shell.openInVSCode',
 
   indexSnapshot: 'wikiview:index.snapshot',
   indexChanged: 'wikiview:index.changed',

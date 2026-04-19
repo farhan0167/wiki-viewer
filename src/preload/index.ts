@@ -107,7 +107,9 @@ const api: WikiViewApi = {
   },
 
   shell: {
-    openPath: (path: string): Promise<void> => ipcRenderer.invoke(IpcChannels.shellOpenPath, path)
+    openPath: (path: string): Promise<void> => ipcRenderer.invoke(IpcChannels.shellOpenPath, path),
+    openInVSCode: (path: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.shellOpenInVSCode, path)
   },
 
   index: {
