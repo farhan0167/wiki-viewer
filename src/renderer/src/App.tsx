@@ -16,7 +16,7 @@ import { ContentPane } from './components/ContentPane/ContentPane'
 import { PaneSplitter } from './components/ContentPane/PaneSplitter'
 import { useTerminalStore } from './stores/terminal'
 import { navigateToPath as navigateToPathHelper } from './lib/navigate'
-import { hydrateTabGroups, serializeState } from './lib/persistWorkspaceState'
+import { hydrateTabGroups, serializeState, toAbsolute } from './lib/persistWorkspaceState'
 
 function App(): React.JSX.Element {
   const workspace = useWorkspaceStore((s) => s.workspace)
@@ -80,6 +80,11 @@ function App(): React.JSX.Element {
   // we don't immediately overwrite the file with the initial default state.
   useEffect(() => {
     if (!workspace) return
+    // `workspace` identity changes on every tree refresh (setTree spreads a new
+    // object), but hydration should run at most once per mount — otherwise we
+    // re-read the persisted state and clobber live expand/tab state, and can
+    // race the 500ms debounced saver.
+    if (useWorkspaceStore.getState().hydrated) return
     let cancelled = false
     void (async () => {
       try {
@@ -89,9 +94,12 @@ function App(): React.JSX.Element {
           return
         }
         const groups = hydrateTabGroups(state.tabGroups, workspace.root)
+        const expandedAbs = state.expanded
+          ?.map((rel) => toAbsolute(rel, workspace.root))
+          .filter((p): p is string => p !== null)
         useWorkspaceStore
           .getState()
-          .hydrateLayout(groups, state.activeGroupId, state.expanded)
+          .hydrateLayout(groups, state.activeGroupId, expandedAbs)
         if (typeof state.splitRatio === 'number' && isFinite(state.splitRatio)) {
           setSplitRatio(Math.max(0.15, Math.min(0.85, state.splitRatio)))
         }
