@@ -352,7 +352,7 @@ Work is tracked in `todo/`:
 
 <!-- WIKIVIEW-TRUTH: this section holds user-facing wiki-view behaviour. When any user-facing mechanic changes in the wiki-view codebase, update it here and in the corresponding section above in this seed. -->
 
-This workspace is managed by **wiki-view**, an Electron desktop app. The filesystem is the source of truth — plain `.md` files with YAML frontmatter, organised into folders, bundles, and databases. No database server, no hidden state beyond `.wikiview/`.
+This workspace is managed by **wiki-view**, a local-first knowledge-base organiser built as an Electron desktop app. Users capture notes as plain `.md` files with frontmatter metadata; wiki-view indexes that metadata so both the user (through views: table, board, list, gallery) and Claude (through the structured filesystem + frontmatter) can query the knowledge base efficiently. The filesystem is the source of truth — plain `.md` files with YAML frontmatter, organised into folders, bundles, and databases. No database server, no hidden state beyond `.wikiview/`.
 
 ### Document format
 
