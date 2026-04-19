@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Settings2, LayoutGrid, List, Columns3, Table2, Plus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Settings2,
+  LayoutGrid,
+  List,
+  Columns3,
+  Table2,
+  Plus,
+  ChevronDown,
+  Search,
+  X
+} from 'lucide-react'
 import type { IndexedDocument, ViewDefinition, ViewKind } from '@shared/types'
 import { useSchemaStore, effectiveProperties } from '@renderer/stores/schema'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { findEntryByPath } from '@renderer/lib/tree'
 import { ViewRenderer } from '../Views/ViewRenderer'
 import { ViewConfigPanel } from './ViewConfigPanel'
+import { FilterToolbar } from './FilterToolbar'
+import { ContextMenu } from '../ContextMenu'
 
 interface Props {
   /** Absolute path to the database directory. */
@@ -31,6 +43,13 @@ export function DatabasePane({
     [schema, def]
   )
   const workspace = useWorkspaceStore((s) => s.workspace)
+  const requestTitleFocus = useWorkspaceStore((s) => s.requestTitleFocus)
+  const newMenuBtnRef = useRef<HTMLButtonElement>(null)
+  const [newMenuPos, setNewMenuPos] = useState<{ x: number; y: number } | null>(null)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const paneRef = useRef<HTMLDivElement>(null)
 
   // Resolve the database entry so we can find the actual .wvdb.json path.
   const dbEntry = useMemo(() => {
@@ -64,6 +83,23 @@ export function DatabasePane({
     }
   }, [dbEntry])
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod || e.key.toLowerCase() !== 'f') return
+      if (!paneRef.current?.isConnected) return
+      // Only react if this pane owns the focus or no input/cm has it.
+      const active = document.activeElement as HTMLElement | null
+      const inPane = active ? paneRef.current.contains(active) : true
+      if (!inPane) return
+      e.preventDefault()
+      setSearchOpen(true)
+      requestAnimationFrame(() => searchInputRef.current?.select())
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
   const save = useCallback(
     async (next: ViewDefinition) => {
       if (!viewPath) return
@@ -86,7 +122,7 @@ export function DatabasePane({
     onNavigate(doc.path)
   }
 
-  const handleNewRow = async (): Promise<void> => {
+  const handleNewRow = async (kind: 'document' | 'bundle'): Promise<void> => {
     if (!def) return
     // Seed from active eq-filters and the groupBy's first existing value if any.
     const seed: Record<string, unknown> = {}
@@ -96,23 +132,35 @@ export function DatabasePane({
       }
     }
     const base = 'Untitled'
+    // For documents we compare against `<base>.md`; for bundles against the bare dir name.
+    const siblingNames = new Set((dbEntry?.children ?? []).map((c) => c.name))
+    const clashes = (candidate: string): boolean =>
+      kind === 'document'
+        ? siblingNames.has(`${candidate}.md`)
+        : siblingNames.has(candidate)
     let candidate = base
     let n = 2
-    // Avoid clashing with an existing sibling by bumping the suffix.
-    const existing = new Set((dbEntry?.children ?? []).map((c) => c.name))
-    while (existing.has(candidate)) {
+    while (clashes(candidate)) {
       candidate = `${base} ${n++}`
     }
     try {
       const result = await window.api.entry.createRow({
         databasePath: dirPath,
         name: candidate,
+        kind,
         seed
       })
+      requestTitleFocus(result.path)
       onNavigate(result.path)
     } catch (err) {
       setError((err as Error).message)
     }
+  }
+
+  const openNewMenu = (): void => {
+    const rect = newMenuBtnRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setNewMenuPos({ x: rect.right - 200, y: rect.bottom + 4 })
   }
 
   if (error) {
@@ -128,7 +176,7 @@ export function DatabasePane({
   }
 
   return (
-    <div className="flex h-full w-full flex-col bg-[var(--c-bg)]">
+    <div ref={paneRef} className="flex h-full w-full flex-col bg-[var(--c-bg)]">
       <div className="flex items-center justify-between px-4 py-1.5 text-[12px] text-[var(--c-text-soft)]">
         <span className="truncate">{dirPath}</span>
         <SegmentedKind kind={def.kind} onChange={changeKind} />
@@ -143,11 +191,38 @@ export function DatabasePane({
             }}
             className="min-w-0 flex-1 border-none bg-transparent font-[var(--font-serif)] text-[32px] font-bold leading-[1.3] tracking-[-0.01em] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
           />
+          <div className="inline-flex overflow-hidden rounded bg-[var(--c-accent)] text-[12px] text-white">
+            <button
+              onClick={() => void handleNewRow('document')}
+              className="inline-flex items-center gap-1 px-2 py-1 hover:brightness-110"
+            >
+              <Plus size={12} /> New
+            </button>
+            <button
+              ref={newMenuBtnRef}
+              onClick={openNewMenu}
+              title="New row options"
+              aria-label="New row options"
+              className="inline-flex items-center border-l border-white/20 px-1.5 py-1 hover:brightness-110"
+            >
+              <ChevronDown size={12} />
+            </button>
+          </div>
           <button
-            onClick={() => void handleNewRow()}
-            className="inline-flex items-center gap-1 rounded bg-[var(--c-accent)] px-2 py-1 text-[12px] text-white hover:brightness-110"
+            onClick={() => {
+              setSearchOpen((o) => !o)
+              if (!searchOpen) {
+                requestAnimationFrame(() => searchInputRef.current?.select())
+              }
+            }}
+            title="Search (Ctrl+F)"
+            className={`inline-flex items-center gap-1 rounded border border-[var(--c-border)] px-2 py-1 text-[12px] hover:bg-[var(--c-bg-hover)] ${
+              searchOpen || searchQuery
+                ? 'text-[var(--c-accent)]'
+                : 'text-[var(--c-text-muted)]'
+            }`}
           >
-            <Plus size={12} /> New
+            <Search size={12} />
           </button>
           <button
             onClick={() => setConfigOpen((o) => !o)}
@@ -155,6 +230,42 @@ export function DatabasePane({
           >
             <Settings2 size={12} /> Configure
           </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <FilterToolbar
+            def={def}
+            props={props}
+            onChange={(next) => void save(next)}
+          />
+          {searchOpen && (
+            <div className="inline-flex items-center gap-1 rounded-full border border-[var(--c-border)] bg-[var(--c-surface)] px-2 py-[3px] text-[12px]">
+              <Search size={12} className="text-[var(--c-text-soft)]" />
+              <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearchQuery('')
+                    setSearchOpen(false)
+                  }
+                }}
+                placeholder="Search rows…"
+                className="w-44 bg-transparent outline-none placeholder:text-[var(--c-text-soft)]"
+              />
+              <button
+                onClick={() => {
+                  setSearchQuery('')
+                  setSearchOpen(false)
+                }}
+                className="rounded p-[2px] text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)]"
+                aria-label="Close search"
+              >
+                <X size={11} />
+              </button>
+            </div>
+          )}
         </div>
 
         {configOpen && (
@@ -172,10 +283,22 @@ export function DatabasePane({
             scopeRoot={scopeRoot}
             dbSchema={def.schema}
             onDefChange={(next) => void save(next)}
+            searchQuery={searchQuery}
             onOpen={openDoc}
           />
         </div>
       </div>
+      {newMenuPos && (
+        <ContextMenu
+          x={newMenuPos.x}
+          y={newMenuPos.y}
+          items={[
+            { label: 'New document', onSelect: () => void handleNewRow('document') },
+            { label: 'New bundle', onSelect: () => void handleNewRow('bundle') }
+          ]}
+          onClose={() => setNewMenuPos(null)}
+        />
+      )}
     </div>
   )
 }

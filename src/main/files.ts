@@ -57,6 +57,11 @@ async function readFrontmatter(path: string): Promise<Record<string, unknown>> {
   }
 }
 
+export async function writeText(root: string, path: string, text: string): Promise<void> {
+  assertInsideRoot(root, path)
+  await fs.writeFile(path, text, 'utf8')
+}
+
 export async function writeBody(
   root: string,
   path: string,

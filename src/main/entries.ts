@@ -80,6 +80,22 @@ export async function createEntry(
     return { path: toPosix(target) }
   }
 
+  if (args.kind === 'file') {
+    const target = join(parent, args.name)
+    assertInsideRoot(root, target)
+    if (existsSync(target)) throw new Error(`${args.name} already exists`)
+    await fs.writeFile(target, '', 'utf8')
+    return { path: toPosix(target) }
+  }
+
+  if (args.kind === 'folder') {
+    const target = join(parent, args.name)
+    assertInsideRoot(root, target)
+    if (existsSync(target)) throw new Error(`${args.name} already exists`)
+    await fs.mkdir(target)
+    return { path: toPosix(target) }
+  }
+
   if (args.kind === 'database') {
     const dirPath = join(parent, args.name)
     assertInsideRoot(root, dirPath)
@@ -89,13 +105,15 @@ export async function createEntry(
     return { path: toPosix(dirPath) }
   }
 
-  // bundle: directory + one seed .md carrying `wikiview.role: index`
+  // bundle: directory + one seed `index.md` carrying `wikiview.role: index`.
+  // The file's name is cosmetic — bundle detection is by frontmatter role —
+  // but `index.md` reads better than `<dir-name>.md` when the bundle is
+  // later renamed and the index filename would otherwise drift out of sync.
   const dirPath = join(parent, args.name)
   assertInsideRoot(root, dirPath)
   if (existsSync(dirPath)) throw new Error(`${args.name} already exists`)
   await fs.mkdir(dirPath)
-  const indexFileName = `${args.name}.md`
-  const indexPath = join(dirPath, indexFileName)
+  const indexPath = join(dirPath, 'index.md')
   const fm: Record<string, unknown> = {
     title: args.name,
     created: nowIso(),
@@ -104,7 +122,7 @@ export async function createEntry(
     wikiview: { role: BUNDLE_INDEX_ROLE }
   }
   await fs.writeFile(indexPath, serializeMarkdown(fm, ''), 'utf8')
-  return { path: dirPath }
+  return { path: toPosix(dirPath) }
 }
 
 // ───────────────────────── Rename / Delete ─────────────────────────
@@ -114,15 +132,26 @@ export async function renameEntry(
   args: RenameEntryArgs
 ): Promise<{ path: string }> {
   assertInsideRoot(root, args.path)
-  assertValidName(args.newName)
+  // Preserve the markdown extension when renaming a `.md` file. Callers
+  // (inline sidebar rename, etc.) typically pass the display name without
+  // `.md`; dropping the extension would demote the doc to an extensionless
+  // asset.
+  const sourceEndsWithMd = args.path.toLowerCase().endsWith('.md')
+  const newName =
+    sourceEndsWithMd && !args.newName.toLowerCase().endsWith('.md')
+      ? `${args.newName}.md`
+      : args.newName
+  assertValidName(newName)
 
   const parent = dirname(args.path)
-  const target = join(parent, args.newName)
+  const target = join(parent, newName)
   assertInsideRoot(root, target)
 
-  if (existsSync(target)) throw new Error(`${args.newName} already exists`)
+  if (existsSync(target)) throw new Error(`${newName} already exists`)
   await fs.rename(args.path, target)
-  return { path: target }
+  // Normalize to POSIX so renderer lookups (tree, index) — which are all
+  // POSIX-keyed — can find the renamed entry without path-style drift.
+  return { path: toPosix(target) }
 }
 
 export async function deleteEntry(root: string, args: DeleteEntryArgs): Promise<void> {
@@ -234,7 +263,12 @@ export async function unwrapBundle(
 
 export async function createRow(
   root: string,
-  args: { databasePath: string; name: string; seed?: Record<string, unknown> }
+  args: {
+    databasePath: string
+    name: string
+    kind?: 'document' | 'bundle'
+    seed?: Record<string, unknown>
+  }
 ): Promise<{ path: string }> {
   assertInsideRoot(root, args.databasePath)
   assertValidName(args.name)
@@ -243,6 +277,32 @@ export async function createRow(
   if (!existsSync(join(args.databasePath, VIEW_FILE_NAME))) {
     throw new Error('createRow: target is not a database')
   }
+  const kind = args.kind ?? 'document'
+
+  if (kind === 'bundle') {
+    // A bundle row is a directory containing an index .md with wikiview.role.
+    // The bundle directory's name must not carry the `.md` suffix.
+    const bundleName = args.name.toLowerCase().endsWith('.md')
+      ? args.name.slice(0, -3)
+      : args.name
+    assertValidName(bundleName)
+    const dirPath = join(args.databasePath, bundleName)
+    assertInsideRoot(root, dirPath)
+    if (existsSync(dirPath)) throw new Error(`${bundleName} already exists`)
+    await fs.mkdir(dirPath)
+    const indexPath = join(dirPath, 'index.md')
+    const fm: Record<string, unknown> = {
+      title: bundleName,
+      created: nowIso(),
+      updated: nowIso(),
+      tags: [],
+      ...(args.seed ?? {}),
+      wikiview: { role: BUNDLE_INDEX_ROLE }
+    }
+    await fs.writeFile(indexPath, serializeMarkdown(fm, ''), 'utf8')
+    return { path: toPosix(dirPath) }
+  }
+
   const fileName = args.name.toLowerCase().endsWith('.md') ? args.name : `${args.name}.md`
   const target = join(args.databasePath, fileName)
   assertInsideRoot(root, target)
@@ -256,5 +316,5 @@ export async function createRow(
     ...(args.seed ?? {})
   }
   await fs.writeFile(target, serializeMarkdown(fm, ''), 'utf8')
-  return { path: target }
+  return { path: toPosix(target) }
 }

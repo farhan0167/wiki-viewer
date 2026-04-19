@@ -6,13 +6,17 @@ import {
   CloudOff,
   Loader2,
   RefreshCw,
+  TerminalSquare,
   XCircle
 } from 'lucide-react'
 import { dirname } from '@renderer/lib/path'
+import { findDatabaseAncestor } from '@renderer/lib/tree'
+import { navigateToPath } from '@renderer/lib/navigate'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry, NewEntryKind } from '@shared/types'
-import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { useWorkspaceStore, useSelectedPath } from '@renderer/stores/workspace'
 import { useSyncStore } from '@renderer/stores/sync'
+import { useTerminalStore } from '@renderer/stores/terminal'
 import { flattenTree, type CreateRequest, type FlatRow } from './flatten'
 import { SidebarRow } from './SidebarRow'
 import { CreateRow } from './CreateRow'
@@ -35,16 +39,23 @@ interface SidebarProps {
 export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}): ReactNode {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const expanded = useWorkspaceStore((s) => s.expanded)
-  const selectedPath = useWorkspaceStore((s) => s.selectedPath)
+  const selectedPath = useSelectedPath()
   const toggleExpanded = useWorkspaceStore((s) => s.toggleExpanded)
   const setExpanded = useWorkspaceStore((s) => s.setExpanded)
   const selectPath = useWorkspaceStore((s) => s.selectPath)
   const goBack = useWorkspaceStore((s) => s.goBack)
   const goForward = useWorkspaceStore((s) => s.goForward)
-  const canGoBack = useWorkspaceStore((s) => s.historyIndex > 0)
-  const canGoForward = useWorkspaceStore(
-    (s) => s.historyIndex >= 0 && s.historyIndex < s.history.length - 1
-  )
+  const canGoBack = useWorkspaceStore((s) => {
+    const group = s.tabGroups.find((g) => g.id === s.activeGroupId)
+    const tab = group?.tabs.find((t) => t.id === group.activeTabId)
+    return tab ? tab.historyIndex > 0 : false
+  })
+  const canGoForward = useWorkspaceStore((s) => {
+    const group = s.tabGroups.find((g) => g.id === s.activeGroupId)
+    const tab = group?.tabs.find((t) => t.id === group.activeTabId)
+    return tab ? tab.historyIndex >= 0 && tab.historyIndex < tab.history.length - 1 : false
+  })
+  const openTab = useWorkspaceStore((s) => s.openTab)
   const setError = useWorkspaceStore((s) => s.setError)
 
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -53,6 +64,8 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
   const [bundlePickerFor, setBundlePickerFor] = useState<Entry | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const syncStatus = useSyncStore((s) => s.status)
+  const terminalOpen = useTerminalStore((s) => s.open)
+  const toggleTerminal = useTerminalStore((s) => s.toggle)
 
   const rows: FlatRow[] = useMemo(
     () => (workspace ? flattenTree(workspace.tree, expanded, creating) : []),
@@ -91,7 +104,7 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
         kind: req.kind,
         name
       })
-      selectPath(result.path)
+      navigateToPath(result.path)
     } catch (err) {
       setError((err as Error).message)
     }
@@ -100,10 +113,27 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
   const handleRename = async (entry: Entry, newName: string): Promise<void> => {
     setRenamingPath(null)
     if (!newName || newName === entry.name) return
+    // When the renamed entry is the current selection, pre-navigate to the
+    // predicted path so setTree + selectPath batch into one React render,
+    // avoiding the empty "Select a document" flash.
+    const wasSelected =
+      selectedPath != null &&
+      (selectedPath === entry.path || selectedPath.startsWith(entry.path + '/'))
+    // Mirror the main-process rule: flat `.md` files keep their extension
+    // even if the user-typed name doesn't include it. Other entries (bundles,
+    // databases, assets) use the name as typed.
+    const preservesMd =
+      entry.path.toLowerCase().endsWith('.md') && !newName.toLowerCase().endsWith('.md')
+    const targetName = preservesMd ? `${newName}.md` : newName
+    const predicted = `${dirname(entry.path)}/${targetName}`
+    if (wasSelected) navigateToPath(predicted)
     try {
       const result = await window.api.entry.rename({ path: entry.path, newName })
-      selectPath(result.path)
+      // Only re-navigate if we didn't pre-navigate, or the server's
+      // normalized path differs from our prediction (rare — path normalization).
+      if (!wasSelected || result.path !== predicted) navigateToPath(result.path)
     } catch (err) {
+      if (wasSelected) navigateToPath(entry.path)
       setError((err as Error).message)
     }
   }
@@ -125,9 +155,20 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
       danger: true
     })
     if (!ok) return
+    // If the entry being deleted is (or contains) the current selection,
+    // we need to pick a sensible follow-up selection. For rows inside a
+    // database, fall back to the owning database view rather than the
+    // empty "Select a document" screen.
+    const selectionAffected =
+      selectedPath === entry.path ||
+      (selectedPath != null && selectedPath.startsWith(entry.path + '/'))
+    const fallbackPath: string | null =
+      selectionAffected && workspace
+        ? (findDatabaseAncestor(workspace.tree, entry.path)?.path ?? null)
+        : null
     try {
       await window.api.entry.delete({ path: entry.path })
-      if (selectedPath === entry.path) selectPath(null)
+      if (selectionAffected) selectPath(fallbackPath)
     } catch (err) {
       setError((err as Error).message)
     }
@@ -195,6 +236,8 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
     if (!entry) {
       return [
         { label: 'New document', onSelect: () => beginCreate(workspace.root, 'document') },
+        { label: 'New file', onSelect: () => beginCreate(workspace.root, 'file') },
+        { label: 'New folder', onSelect: () => beginCreate(workspace.root, 'folder') },
         { label: 'New bundle', onSelect: () => beginCreate(workspace.root, 'bundle') },
         { label: 'New database', onSelect: () => beginCreate(workspace.root, 'database') }
       ]
@@ -210,6 +253,14 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
     items.push({
       label: 'New document',
       onSelect: () => beginCreate(createTarget, 'document')
+    })
+    items.push({
+      label: 'New file',
+      onSelect: () => beginCreate(createTarget, 'file')
+    })
+    items.push({
+      label: 'New folder',
+      onSelect: () => beginCreate(createTarget, 'folder')
     })
     items.push({
       label: 'New bundle',
@@ -311,6 +362,18 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
           <button
             onClick={(e) => {
               e.stopPropagation()
+              toggleTerminal()
+            }}
+            title="Toggle terminal (Ctrl/⌘ `)"
+            className={`rounded p-1 hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)] ${
+              terminalOpen ? 'text-[var(--c-accent)]' : 'text-[var(--c-text-soft)]'
+            }`}
+          >
+            <TerminalSquare size={13} />
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
               void handleRefresh()
             }}
             disabled={refreshing}
@@ -354,7 +417,13 @@ export function Sidebar({ onOpenProject, onOpenSyncSettings }: SidebarProps = {}
                     selected={selectedPath === row.entry.path}
                     renaming={renamingPath === row.entry.path}
                     onToggleExpand={() => toggleExpanded(row.entry.path)}
-                    onSelect={() => {
+                    onSelect={(e) => {
+                      // Ctrl/Cmd+click opens in a new tab in the active group;
+                      // plain click replaces the active tab's selection.
+                      if ((e.ctrlKey || e.metaKey) && row.entry.kind !== 'folder') {
+                        openTab(row.entry.path)
+                        return
+                      }
                       selectPath(row.entry.path)
                       if (row.entry.kind === 'folder') toggleExpanded(row.entry.path)
                     }}

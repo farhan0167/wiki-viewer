@@ -26,10 +26,17 @@ import {
   unwrapBundle,
   unwrapDatabase
 } from './entries'
-import { readFile, readText, writeBody, writeFrontmatter } from './files'
+import { readFile, readText, writeBody, writeFrontmatter, writeText } from './files'
 import { readSchema, writeSchema } from './schema'
 import { handleProtocol, registerSchemesAsPrivileged } from './protocol'
-import type { AppSettings, Schema, ViewDefinition, ViewKind } from '@shared/types'
+import type {
+  AppSettings,
+  PersistedWorkspaceState,
+  Schema,
+  ViewDefinition,
+  ViewKind
+} from '@shared/types'
+import { readWorkspaceState, writeWorkspaceState } from './workspaceState'
 import { assertInsideRoot } from './workspace'
 import { buildIndex, clearIndex, getLinkSnapshot, getSnapshot } from './indexer'
 import type { DocumentLinks } from '@shared/types'
@@ -54,6 +61,18 @@ import { readView, writeView } from './views'
 import { readSettings, writeSettings } from './settings'
 import { registerSyncIpc, initSyncForWorkspace } from './sync'
 import { loadOrInitWorkspaceMeta, setWorkspaceName } from './sync/config'
+import {
+  createSession as createTerminal,
+  disposeAll as disposeAllTerminals,
+  disposeSession as disposeTerminal,
+  getBacklog as getTerminalBacklog,
+  isTerminalSupported,
+  listSessions as listTerminals,
+  resizeSession as resizeTerminal,
+  setTerminalWindow,
+  writeSession as writeTerminal
+} from './terminal'
+import type { TerminalCreateArgs } from '@shared/types'
 
 registerSchemesAsPrivileged()
 
@@ -79,8 +98,15 @@ function createWindow(): void {
     }
   })
 
+  setTerminalWindow(mainWindow)
+
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
+  })
+
+  mainWindow.on('closed', () => {
+    disposeAllTerminals()
+    setTerminalWindow(null)
   })
 
   // Always-on DevTools toggle (F12 / Ctrl+Shift+I / Cmd+Opt+I on mac).
@@ -88,17 +114,74 @@ function createWindow(): void {
     if (input.type !== 'keyDown') return
     const toggleByFn = input.key === 'F12'
     const toggleByChord =
-      input.key.toLowerCase() === 'i' &&
-      (input.control || input.meta) &&
-      input.shift
+      input.key.toLowerCase() === 'i' && (input.control || input.meta) && input.shift
     if (toggleByFn || toggleByChord) {
       event.preventDefault()
       mainWindow?.webContents.toggleDevTools()
     }
   })
 
+  // Nav guard: the renderer owns all navigation. Top-level `will-navigate` and
+  // popups for workspace asset URLs are rewritten into IPC events so the pane
+  // system picks them up; external URLs open in the OS browser; anything else
+  // is denied. Without this, a stray <a href="wikiview://..."> click would
+  // replace the window with the raw asset and hide the sidebar.
+  const appOrigins = new Set<string>()
+  if (process.env['ELECTRON_RENDERER_URL']) {
+    try {
+      appOrigins.add(new URL(process.env['ELECTRON_RENDERER_URL']).origin)
+    } catch {
+      // ignore malformed dev URL
+    }
+  }
+
+  const isAppUrl = (url: string): boolean => {
+    if (url.startsWith('file://')) return true
+    if (url.startsWith('devtools://')) return true
+    try {
+      const origin = new URL(url).origin
+      return appOrigins.has(origin)
+    } catch {
+      return false
+    }
+  }
+
+  const decodeAssetUrl = (url: string): string | null => {
+    if (!url.startsWith('wikiview://local')) return null
+    try {
+      const u = new URL(url)
+      // Pathname starts with "/"; keep it for POSIX absolute paths, strip the
+      // extra slash for Windows drive paths (e.g. "/C:/foo" → "C:/foo").
+      const raw = decodeURIComponent(u.pathname)
+      if (/^\/[A-Za-z]:\//.test(raw)) return raw.slice(1)
+      return raw
+    } catch {
+      return null
+    }
+  }
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isAppUrl(url)) return
+    event.preventDefault()
+    const assetPath = decodeAssetUrl(url)
+    if (assetPath) {
+      mainWindow?.webContents.send(IpcChannels.navOpenPath, { absPath: assetPath })
+      return
+    }
+    if (/^(https?:|mailto:|tel:|ftp:)/i.test(url)) {
+      void shell.openExternal(url)
+    }
+  })
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    const assetPath = decodeAssetUrl(details.url)
+    if (assetPath) {
+      mainWindow?.webContents.send(IpcChannels.navOpenPath, { absPath: assetPath })
+      return { action: 'deny' }
+    }
+    if (/^(https?:|mailto:|tel:|ftp:)/i.test(details.url)) {
+      void shell.openExternal(details.url)
+    }
     return { action: 'deny' }
   })
 
@@ -244,13 +327,15 @@ function registerIpc(): void {
     return readText(activeRoot, path)
   })
 
-  ipcMain.handle(
-    IpcChannels.fileWriteBody,
-    async (_event, path: string, body: string) => {
-      if (!activeRoot) throw new Error('No active workspace')
-      return writeBody(activeRoot, path, body)
-    }
-  )
+  ipcMain.handle(IpcChannels.fileWriteText, async (_event, path: string, text: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    return writeText(activeRoot, path, text)
+  })
+
+  ipcMain.handle(IpcChannels.fileWriteBody, async (_event, path: string, body: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    return writeBody(activeRoot, path, body)
+  })
 
   ipcMain.handle(
     IpcChannels.fileWriteFrontmatter,
@@ -312,38 +397,35 @@ function registerIpc(): void {
     async (_event, args: { path: string; indexChildPath: string }) => {
       if (!activeRoot) throw new Error('No active workspace')
       const result = await convertToBundle(activeRoot, args)
-      await refreshNow(activeRoot, mainWindow, [
-        { path: args.indexChildPath, removed: false }
-      ])
+      await refreshNow(activeRoot, mainWindow, [{ path: args.indexChildPath, removed: false }])
       return result
     }
   )
 
-  ipcMain.handle(
-    IpcChannels.entryUnwrapDatabase,
-    async (_event, args: { path: string }) => {
-      if (!activeRoot) throw new Error('No active workspace')
-      const result = await unwrapDatabase(activeRoot, args)
-      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
-      return result
-    }
-  )
+  ipcMain.handle(IpcChannels.entryUnwrapDatabase, async (_event, args: { path: string }) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    const result = await unwrapDatabase(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+    return result
+  })
 
-  ipcMain.handle(
-    IpcChannels.entryUnwrapBundle,
-    async (_event, args: { path: string }) => {
-      if (!activeRoot) throw new Error('No active workspace')
-      const result = await unwrapBundle(activeRoot, args)
-      await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
-      return result
-    }
-  )
+  ipcMain.handle(IpcChannels.entryUnwrapBundle, async (_event, args: { path: string }) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    const result = await unwrapBundle(activeRoot, args)
+    await refreshNow(activeRoot, mainWindow, [{ path: result.path, removed: false }])
+    return result
+  })
 
   ipcMain.handle(
     IpcChannels.entryCreateRow,
     async (
       _event,
-      args: { databasePath: string; name: string; seed?: Record<string, unknown> }
+      args: {
+        databasePath: string
+        name: string
+        kind?: 'document' | 'bundle'
+        seed?: Record<string, unknown>
+      }
     ) => {
       if (!activeRoot) throw new Error('No active workspace')
       const result = await createRow(activeRoot, args)
@@ -360,6 +442,19 @@ function registerIpc(): void {
     return writeSettings(next)
   })
 
+  ipcMain.handle(IpcChannels.workspaceStateRead, async (_event, root: string) => {
+    if (!activeRoot || activeRoot !== root) return null
+    return readWorkspaceState(root)
+  })
+
+  ipcMain.handle(
+    IpcChannels.workspaceStateWrite,
+    async (_event, root: string, state: PersistedWorkspaceState) => {
+      if (!activeRoot || activeRoot !== root) return
+      await writeWorkspaceState(root, state)
+    }
+  )
+
   ipcMain.handle(
     IpcChannels.dialogPickDirectory,
     async (_event, args: { title?: string }): Promise<string | null> => {
@@ -371,6 +466,33 @@ function registerIpc(): void {
       if (result.canceled || result.filePaths.length === 0) return null
       return result.filePaths[0]
     }
+  )
+
+  ipcMain.handle(IpcChannels.terminalIsSupported, async () => isTerminalSupported())
+
+  ipcMain.handle(IpcChannels.terminalCreate, async (_event, args: TerminalCreateArgs) => {
+    return createTerminal(args ?? {})
+  })
+
+  ipcMain.handle(IpcChannels.terminalWrite, async (_event, id: string, data: string) => {
+    writeTerminal(id, data)
+  })
+
+  ipcMain.handle(
+    IpcChannels.terminalResize,
+    async (_event, id: string, cols: number, rows: number) => {
+      resizeTerminal(id, cols, rows)
+    }
+  )
+
+  ipcMain.handle(IpcChannels.terminalDispose, async (_event, id: string) => {
+    disposeTerminal(id)
+  })
+
+  ipcMain.handle(IpcChannels.terminalList, async () => listTerminals())
+
+  ipcMain.handle(IpcChannels.terminalGetBacklog, async (_event, id: string) =>
+    getTerminalBacklog(id)
   )
 
   ipcMain.handle(
@@ -415,6 +537,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', async () => {
+  disposeAllTerminals()
   await unwatchAll()
   if (process.platform !== 'darwin') {
     app.quit()

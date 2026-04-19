@@ -61,5 +61,6 @@ Zustand stores in `src/renderer/src/lib/` (`useWorkspaceStore`, `useIndexStore`,
 - **Embedded views**: markdown can contain `:::view` fenced blocks or `%%WIKIVIEW-VIEW:wv-view-N%%` sentinels, extracted by `lib/embeddedViews.ts` and rendered as live `ViewRenderer`s.
 - **Transclusions**: `[[path/to/doc]]` embeds another doc; depth is capped (`MAX_EMBED_DEPTH = 10`) to prevent cycles.
 - **Deletes** go to system trash via `shell.moveItemToTrash`, never `fs.rm`.
+- **`.wikiview/` backward compatibility**: any change to files inside `.wikiview/` (schema, sync config, new additions) must be backward-compatible — older workspaces without the file/field must continue to open and behave sensibly (treat missing as empty/default). If a breaking change is unavoidable, ship a migration script or documented guide alongside it. Same rule applies to `.wvdb.json`, `.wvschema.json`, and any other dotted wikiview metadata file.
 - **WSL2**: hardware acceleration is disabled on Linux when `WSL_DISTRO_NAME` is set (black-window workaround). Leave this in place.
 - **Aliases**: `@shared` (all layers), `@renderer` (renderer only). Prefer them over deep relative paths.

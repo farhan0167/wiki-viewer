@@ -55,12 +55,7 @@ export interface DatabaseEntry extends EntryBase {
   children: Entry[]
 }
 
-export type Entry =
-  | DocumentEntry
-  | BundleEntry
-  | FolderEntry
-  | AssetEntry
-  | DatabaseEntry
+export type Entry = DocumentEntry | BundleEntry | FolderEntry | AssetEntry | DatabaseEntry
 
 // ───────────────────────── Workspace ─────────────────────────
 
@@ -106,7 +101,7 @@ export type FileContent = MarkdownFileContent | BinaryFileContent
 
 // ───────────────────────── Entry mutations ─────────────────────────
 
-export type NewEntryKind = 'document' | 'bundle' | 'database'
+export type NewEntryKind = 'document' | 'bundle' | 'database' | 'file' | 'folder'
 
 export interface CreateEntryArgs {
   /** Parent directory (absolute). Must be inside the workspace. */
@@ -437,6 +432,51 @@ export interface SyncConflictBatch {
   }>
 }
 
+// ───────────────────────── Terminal ─────────────────────────
+
+/**
+ * A terminal session lives in the main process as a node-pty instance; the
+ * renderer drives it via IPC. `cwd` / `shell` are absolute, resolved paths.
+ * On Windows the shell is always `wsl.exe` — plain `cmd`/`pwsh` are refused.
+ */
+export interface TerminalSession {
+  id: string
+  cwd: string
+  shell: string
+  title: string
+  cols: number
+  rows: number
+}
+
+export interface TerminalCreateArgs {
+  /** Starting directory. Falls back to workspace root if omitted or missing. */
+  cwd?: string
+  cols?: number
+  rows?: number
+}
+
+export interface TerminalCreateResult {
+  session: TerminalSession
+  /** Any buffered output produced before the first listener attaches. */
+  backlog: string
+}
+
+export interface TerminalUnsupportedError {
+  kind: 'unsupported-platform'
+  message: string
+}
+
+export interface TerminalDataEvent {
+  id: string
+  data: string
+}
+
+export interface TerminalExitEvent {
+  id: string
+  exitCode: number | null
+  signal: number | null
+}
+
 // ───────────────────────── IPC surface ─────────────────────────
 
 export interface WikiViewApi {
@@ -472,10 +512,12 @@ export interface WikiViewApi {
     unwrapDatabase(args: { path: string }): Promise<{ path: string }>
     /** Strip `wikiview.role` from the bundle's index doc (bundle → plain folder). */
     unwrapBundle(args: { path: string }): Promise<{ path: string }>
-    /** Create a new markdown row inside a database, seeded with filter/groupBy values. */
+    /** Create a new row inside a database, seeded with filter/groupBy values.
+     *  `kind` selects a flat `.md` document (default) or a bundle directory. */
     createRow(args: {
       databasePath: string
       name: string
+      kind?: 'document' | 'bundle'
       seed?: Record<string, unknown>
     }): Promise<{ path: string }>
   }
@@ -484,6 +526,8 @@ export interface WikiViewApi {
     read(path: string): Promise<FileContent>
     /** Read a file as plain UTF-8 text. Used by the code viewer. */
     readText(path: string): Promise<string>
+    /** Write raw UTF-8 text. For non-markdown files; does not touch frontmatter. */
+    writeText(path: string, text: string): Promise<void>
     writeBody(path: string, body: string): Promise<{ frontmatter: Record<string, unknown> }>
     writeFrontmatter(
       path: string,
@@ -533,6 +577,29 @@ export interface WikiViewApi {
     write(next: AppSettings): Promise<AppSettings>
   }
 
+  terminal: {
+    /** True when a terminal can be spawned on this platform (always true on mac/linux;
+     *  on Windows, only when WSL is available). */
+    isSupported(): Promise<{ supported: boolean; reason?: string }>
+    /** Spawn a new session. Returns the session handle + any pre-attach backlog. */
+    create(args: TerminalCreateArgs): Promise<TerminalCreateResult>
+    /** Send keystrokes (utf-8) to the pty. */
+    write(id: string, data: string): Promise<void>
+    /** Resize the pty. Clamped to a sane min. */
+    resize(id: string, cols: number, rows: number): Promise<void>
+    /** Kill + remove the session. */
+    dispose(id: string): Promise<void>
+    /** List active sessions (used when the renderer remounts). */
+    list(): Promise<TerminalSession[]>
+    /** Fetch the ring-buffered scrollback for an existing session. */
+    getBacklog(id: string): Promise<string>
+    /** Subscribe to output. Returns unsubscribe. Delivers to ALL sessions;
+     *  consumers filter by id. */
+    onData(listener: (event: TerminalDataEvent) => void): () => void
+    /** Subscribe to exits. */
+    onExit(listener: (event: TerminalExitEvent) => void): () => void
+  }
+
   sync: {
     getConfig(): Promise<SyncConfig | null>
     setConfig(config: SyncConfig): Promise<void>
@@ -540,9 +607,10 @@ export interface WikiViewApi {
     hasCredentials(): Promise<boolean>
     testConnection(): Promise<SyncTestConnectionResult>
     /** Used from the "Open from Remote" modal — no workspace is open yet. */
-    testConnectionDirect(
-      args: { remote: SyncRemote; credentials: { accessKeyId: string; secretAccessKey: string } }
-    ): Promise<SyncTestConnectionResult>
+    testConnectionDirect(args: {
+      remote: SyncRemote
+      credentials: { accessKeyId: string; secretAccessKey: string }
+    }): Promise<SyncTestConnectionResult>
     cloneFromRemote(args: SyncCloneArgs): Promise<OpenWorkspaceResult>
     syncNow(): Promise<SyncResult>
     /** Probe remote manifest + local state. Used to decide whether to
@@ -560,6 +628,20 @@ export interface WikiViewApi {
     runOrphanGc(args?: { safetyWindowDays?: number }): Promise<SyncGcResult>
     getStatus(): Promise<SyncStatus>
     onStatus(listener: (status: SyncStatus) => void): () => void
+  }
+
+  nav: {
+    /** Fires when the main process intercepts a same-window navigation
+     *  (typically a workspace asset URL) and hands it back to the renderer
+     *  so the pane system opens it instead of replacing the window. */
+    onOpenPath(listener: (event: NavOpenPathEvent) => void): () => void
+  }
+
+  workspaceState: {
+    /** Read persisted UI state for the workspace root. Returns null when no
+     *  prior state exists or the file is unreadable — callers start fresh. */
+    read(root: string): Promise<PersistedWorkspaceState | null>
+    write(root: string, state: PersistedWorkspaceState): Promise<void>
   }
 }
 
@@ -592,6 +674,7 @@ export const IpcChannels = {
 
   fileRead: 'wikiview:file.read',
   fileReadText: 'wikiview:file.readText',
+  fileWriteText: 'wikiview:file.writeText',
   fileWriteBody: 'wikiview:file.writeBody',
   fileWriteFrontmatter: 'wikiview:file.writeFrontmatter',
 
@@ -629,7 +712,54 @@ export const IpcChannels = {
   syncDeleteConflictBatch: 'wikiview:sync.deleteConflictBatch',
   syncRunOrphanGc: 'wikiview:sync.runOrphanGc',
   syncGetStatus: 'wikiview:sync.getStatus',
-  syncStatusChanged: 'wikiview:sync.statusChanged'
+  syncStatusChanged: 'wikiview:sync.statusChanged',
+
+  terminalIsSupported: 'wikiview:terminal.isSupported',
+  terminalCreate: 'wikiview:terminal.create',
+  terminalWrite: 'wikiview:terminal.write',
+  terminalResize: 'wikiview:terminal.resize',
+  terminalDispose: 'wikiview:terminal.dispose',
+  terminalList: 'wikiview:terminal.list',
+  terminalGetBacklog: 'wikiview:terminal.getBacklog',
+  terminalData: 'wikiview:terminal.data',
+  terminalExit: 'wikiview:terminal.exit',
+
+  navOpenPath: 'wikiview:nav.openPath',
+
+  workspaceStateRead: 'wikiview:workspaceState.read',
+  workspaceStateWrite: 'wikiview:workspaceState.write'
 } as const
+
+export interface NavOpenPathEvent {
+  absPath: string
+}
+
+// ───────────────────────── Persisted UI state ─────────────────────────
+// Stored in .wikiview/workspace.json. Workspace-relative paths only so the
+// file survives moves and cross-platform (WSL/Windows) workspace sharing.
+
+export interface PersistedTab {
+  id: string
+  /** Workspace-relative POSIX path, or null for an empty tab. */
+  relPath: string | null
+  /** History of relative paths; empty array is fine. */
+  history: string[]
+  historyIndex: number
+}
+
+export interface PersistedTabGroup {
+  id: string
+  tabs: PersistedTab[]
+  activeTabId: string
+}
+
+export interface PersistedWorkspaceState {
+  version: 1
+  tabGroups: PersistedTabGroup[]
+  activeGroupId: string
+  splitRatio?: number
+  /** Workspace-relative POSIX paths of expanded folders/bundles. */
+  expanded?: string[]
+}
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]

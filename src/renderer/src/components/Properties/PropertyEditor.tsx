@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { PropertyDef } from '@shared/types'
+import { mergeCandidates, useObservedValues } from '@renderer/lib/observedValues'
 
 interface Props {
   def: PropertyDef
@@ -169,21 +170,95 @@ function SelectInput({
   onChange(v: unknown): void
 }): ReactNode {
   const str = typeof value === 'string' ? value : ''
-  const opts = def.options ?? []
+  const observed = useObservedValues(def.name)
+  const candidates = useMemo(
+    () => mergeCandidates(def.options ?? [], observed),
+    [def.options, observed]
+  )
+
+  const [input, setInput] = useState(str)
+  const [open, setOpen] = useState(false)
+  const [highlight, setHighlight] = useState(0)
+  const wrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setInput(str)
+  }, [str])
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent): void => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  const filtered = useMemo(() => {
+    const q = input.trim().toLowerCase()
+    if (!q) return candidates
+    return candidates.filter((o) => o.toLowerCase().includes(q))
+  }, [candidates, input])
+
+  useEffect(() => {
+    setHighlight(0)
+  }, [input, open])
+
+  const commit = (next: string): void => {
+    const clean = next.trim()
+    if (clean === str) {
+      setOpen(false)
+      return
+    }
+    onChange(clean || undefined)
+    setOpen(false)
+  }
+
   return (
-    <select
-      value={str}
-      onChange={(e) => onChange(e.target.value || undefined)}
-      className={baseInput}
-    >
-      <option value="">—</option>
-      {opts.map((o) => (
-        <option key={o} value={o}>
-          {o}
-        </option>
-      ))}
-      {str && !opts.includes(str) && <option value={str}>{str} (off-schema)</option>}
-    </select>
+    <div ref={wrapRef} className="relative">
+      <input
+        value={input}
+        placeholder="Empty"
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          setInput(e.target.value)
+          setOpen(true)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setOpen(true)
+            setHighlight((h) => Math.min(h + 1, Math.max(filtered.length - 1, 0)))
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setHighlight((h) => Math.max(h - 1, 0))
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            if (open && filtered[highlight]) commit(filtered[highlight])
+            else commit(input)
+          } else if (e.key === 'Escape') {
+            setInput(str)
+            setOpen(false)
+          }
+        }}
+        onBlur={() => {
+          // Commit free-form text on blur unless a click inside the popup handles it.
+          setTimeout(() => {
+            if (!wrapRef.current?.contains(document.activeElement)) commit(input)
+          }, 0)
+        }}
+        className={baseInput}
+      />
+      {open && filtered.length > 0 && (
+        <SuggestionList
+          items={filtered}
+          highlight={highlight}
+          declared={new Set(def.options ?? [])}
+          onPick={commit}
+          onHover={setHighlight}
+        />
+      )}
+    </div>
   )
 }
 
@@ -202,10 +277,36 @@ function MultiSelectInput({
       ? [value]
       : []
   const [input, setInput] = useState('')
-  const ref = useRef<HTMLInputElement>(null)
-  const suggestions = (def.options ?? []).filter(
-    (o) => !values.includes(o) && o.toLowerCase().includes(input.toLowerCase())
+  const [open, setOpen] = useState(false)
+  const [highlight, setHighlight] = useState(0)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const observed = useObservedValues(def.name)
+  const candidates = useMemo(
+    () => mergeCandidates(def.options ?? [], observed),
+    [def.options, observed]
   )
+
+  const suggestions = useMemo(() => {
+    const q = input.trim().toLowerCase()
+    return candidates.filter(
+      (o) => !values.includes(o) && (!q || o.toLowerCase().includes(q))
+    )
+  }, [candidates, values, input])
+
+  useEffect(() => {
+    setHighlight(0)
+  }, [input, open])
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent): void => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
 
   const add = (tag: string): void => {
     const clean = tag.trim()
@@ -218,41 +319,102 @@ function MultiSelectInput({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded px-1.5 py-[3px] hover:bg-[var(--c-bg-hover)]">
-      {values.map((tag) => (
-        <span
-          key={tag}
-          className="inline-flex items-center gap-1 rounded bg-[var(--c-accent-soft)] px-2 py-[2px] text-[13px] text-[var(--c-accent)]"
-        >
-          {tag}
-          <button onClick={() => remove(tag)} className="opacity-60 hover:opacity-100">
-            <X size={12} />
-          </button>
-        </span>
-      ))}
-      <input
-        ref={ref}
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ',') {
-            e.preventDefault()
-            add(input)
-          } else if (e.key === 'Backspace' && !input && values.length) {
-            remove(values[values.length - 1])
-          }
-        }}
-        list={def.options ? `opts-${def.name}` : undefined}
-        placeholder={values.length ? '' : 'Empty'}
-        className="min-w-[80px] flex-1 bg-transparent text-[14.5px] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
-      />
-      {def.options && (
-        <datalist id={`opts-${def.name}`}>
-          {suggestions.map((o) => (
-            <option key={o} value={o} />
-          ))}
-        </datalist>
+    <div ref={wrapRef} className="relative">
+      <div
+        className="flex flex-wrap items-center gap-1.5 rounded px-1.5 py-[3px] hover:bg-[var(--c-bg-hover)]"
+        onClick={() => inputRef.current?.focus()}
+      >
+        {values.map((tag) => (
+          <span
+            key={tag}
+            className="inline-flex items-center gap-1 rounded bg-[var(--c-accent-soft)] px-2 py-[2px] text-[13px] text-[var(--c-accent)]"
+          >
+            {tag}
+            <button onClick={() => remove(tag)} className="opacity-60 hover:opacity-100">
+              <X size={12} />
+            </button>
+          </span>
+        ))}
+        <input
+          ref={inputRef}
+          value={input}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setInput(e.target.value)
+            setOpen(true)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setOpen(true)
+              setHighlight((h) => Math.min(h + 1, Math.max(suggestions.length - 1, 0)))
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setHighlight((h) => Math.max(h - 1, 0))
+            } else if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault()
+              if (open && suggestions[highlight]) add(suggestions[highlight])
+              else if (input.trim()) add(input)
+            } else if (e.key === 'Escape') {
+              setOpen(false)
+            } else if (e.key === 'Backspace' && !input && values.length) {
+              remove(values[values.length - 1])
+            }
+          }}
+          placeholder={values.length ? '' : 'Empty'}
+          className="min-w-[80px] flex-1 bg-transparent text-[14.5px] text-[var(--c-text)] placeholder:text-[var(--c-text-soft)] focus:outline-none"
+        />
+      </div>
+      {open && suggestions.length > 0 && (
+        <SuggestionList
+          items={suggestions}
+          highlight={highlight}
+          declared={new Set(def.options ?? [])}
+          onPick={(v) => {
+            add(v)
+            inputRef.current?.focus()
+          }}
+          onHover={setHighlight}
+        />
       )}
+    </div>
+  )
+}
+
+function SuggestionList({
+  items,
+  highlight,
+  declared,
+  onPick,
+  onHover
+}: {
+  items: string[]
+  highlight: number
+  declared: Set<string>
+  onPick(v: string): void
+  onHover(i: number): void
+}): ReactNode {
+  return (
+    <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-md border border-[var(--c-border)] bg-[var(--c-surface)] py-1 shadow-md">
+      {items.map((o, i) => (
+        <button
+          key={o}
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault()
+            onPick(o)
+          }}
+          onMouseEnter={() => onHover(i)}
+          className={`flex w-full items-center justify-between px-2 py-1 text-left text-[13.5px] ${
+            i === highlight ? 'bg-[var(--c-bg-hover)]' : ''
+          }`}
+        >
+          <span className="truncate text-[var(--c-text)]">{o}</span>
+          {!declared.has(o) && (
+            <span className="ml-2 text-[11px] text-[var(--c-text-soft)]">seen</span>
+          )}
+        </button>
+      ))}
     </div>
   )
 }

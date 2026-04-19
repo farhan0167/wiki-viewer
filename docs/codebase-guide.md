@@ -210,9 +210,13 @@ Key pieces:
   1. unwatch previous workspace
   2. build tree via `buildTree()`
   3. build frontmatter index via `buildIndex()`
-  4. load metadata (`.wikiview/workspace.json`)
-  5. start chokidar watcher
-  6. hand the `Workspace` object back to the renderer
+  4. start chokidar watcher
+  5. hand the `Workspace` object back to the renderer
+
+  The renderer then pulls `.wikiview/workspace.json` via
+  `workspaceState.read()` to restore the tab/group layout,
+  expanded folders, and split ratio. Missing/malformed state is
+  treated as "no prior session" — never an error.
 - **`assertInsideRoot(root, target)`** — the guard. Resolves both to
   absolute POSIX, takes `relative(root, target)`, and throws if the
   result starts with `..` or if the round-trip doesn't match. Every
@@ -541,7 +545,7 @@ File: [src/renderer/src/stores/](../src/renderer/src/stores/)
 
 | Store | State | Hydrated via |
 |-------|-------|--------------|
-| `useWorkspaceStore` | workspace, tree, expanded set, selectedPath, error | `workspace.openLast()` at startup; `onChange` keeps tree fresh |
+| `useWorkspaceStore` | workspace, tree, expanded set, `tabGroups` (each with its own tabs + active tab), `activeGroupId`, error | `workspace.openLast()` at startup; `onChange` keeps tree fresh; `workspaceState.read()` hydrates the tab/group layout from `.wikiview/workspace.json` |
 | `useIndexStore` | `documents: IndexedDocument[]` | `index.snapshot()` on workspace open; `index.onChange` |
 | `useLinksStore` | outgoing Map, incoming Map | `links.snapshot()` + `links.onChange` |
 | `useSchemaStore` | schema (custom PropertyDefs) | `schema.read()`; rewrites via `schema.write()` |
@@ -657,16 +661,18 @@ All under [src/renderer/src/components/](../src/renderer/src/components/).
 ```mermaid
 flowchart LR
   App --> Sidebar
-  App --> MainPane
+  App --> Groups[TabGroup&#91;&#93;<br/>1 or 2, left-to-right]
 
   Sidebar --> SidebarRow
   Sidebar --> CreateRow
   Sidebar --> BundleIdxPick[BundleIndexPicker]
   Sidebar --> CtxMenu[ContextMenu]
 
-  MainPane -->|document entry| DocPane[DocumentPane]
-  MainPane -->|database entry| DbPane[DatabasePane]
-  MainPane -->|asset entry| AsPane[AssetPane]
+  Groups --> CP[ContentPane<br/>one per group]
+  CP --> TabStrip
+  CP -->|active tab → document entry| DocPane[DocumentPane]
+  CP -->|active tab → database entry| DbPane[DatabasePane]
+  CP -->|active tab → asset entry| AsPane[AssetPane]
 
   DocPane --> Editor[MarkdownEditor<br/>CodeMirror 6]
   DocPane --> Preview[MarkdownPreview]
@@ -719,6 +725,24 @@ Highlights and gotchas:
 ---
 
 ## 9. Concepts to internalize
+
+### Tab groups and the split view
+
+The top pane is a `TabGroup[]` (capped at 2, rendered left-to-right).
+Each group owns an ordered `Tab[]` with its own `activeTabId` and its
+own per-tab navigation history. The store's `activeGroupId` names
+which group receives sidebar clicks, keyboard nav, and the command
+palette.
+
+Split view = two groups. Splitting duplicates the active tab into a
+new group; closing the last tab in a group closes the group. The
+sidebar stays oblivious — it calls `useSelectedPath()`, which
+resolves to the active group's active tab's path.
+
+Layout (tab groups + expanded folders + split ratio) persists to
+`.wikiview/workspace.json` via `workspaceState.read/write`. Paths
+are stored workspace-relative-POSIX so the file survives moving the
+project between machines.
 
 ### Bundle aliasing
 
