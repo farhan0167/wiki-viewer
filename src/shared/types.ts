@@ -533,6 +533,11 @@ export interface WikiViewApi {
       path: string,
       frontmatter: Record<string, unknown>
     ): Promise<{ frontmatter: Record<string, unknown> }>
+    /** Render the given HTML into a PDF via a hidden BrowserWindow and prompt
+     *  the user for a save location. `scale` is passed directly to
+     *  `webContents.printToPDF({ scale })`. Returns null if the save dialog
+     *  was cancelled, otherwise the absolute path of the written PDF. */
+    printToPdf(args: PrintToPdfArgs): Promise<{ path: string } | null>
   }
 
   dialog: {
@@ -647,6 +652,21 @@ export interface WikiViewApi {
   }
 }
 
+export interface PrintToPdfArgs {
+  /** Rendered preview HTML (innerHTML of `.markdown-body`). */
+  html: string
+  /** Extra `<style>` text captured from the renderer so the print window
+   *  matches the on-screen preview without needing the Vite dev server. */
+  css: string
+  /** Suggested filename (no extension); used as the save-dialog default. */
+  suggestedName: string
+  /** Passed to `webContents.printToPDF({ scale })`. Chromium applies this as
+   *  a CSS-px-per-paper-unit ratio *before* pagination — so >1 makes content
+   *  bigger and use more pages, <1 makes it smaller and fit more per page.
+   *  This is the Notion-style "Scale" knob. */
+  scale: number
+}
+
 export interface PingResult {
   ok: true
   message: string
@@ -679,6 +699,7 @@ export const IpcChannels = {
   fileWriteText: 'wikiview:file.writeText',
   fileWriteBody: 'wikiview:file.writeBody',
   fileWriteFrontmatter: 'wikiview:file.writeFrontmatter',
+  filePrintToPdf: 'wikiview:file.printToPdf',
 
   dialogConfirm: 'wikiview:dialog.confirm',
   dialogPickDirectory: 'wikiview:dialog.pickDirectory',

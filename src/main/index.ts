@@ -27,6 +27,7 @@ import {
   unwrapDatabase
 } from './entries'
 import { readFile, readText, writeBody, writeFrontmatter, writeText } from './files'
+import { printToPdf } from './pdf'
 import { readSchema, writeSchema } from './schema'
 import { handleProtocol, registerSchemesAsPrivileged } from './protocol'
 import type {
@@ -342,6 +343,14 @@ function registerIpc(): void {
     async (_event, path: string, frontmatter: Record<string, unknown>) => {
       if (!activeRoot) throw new Error('No active workspace')
       return writeFrontmatter(activeRoot, path, frontmatter)
+    }
+  )
+
+  ipcMain.handle(
+    IpcChannels.filePrintToPdf,
+    async (_event, args: import('@shared/types').PrintToPdfArgs) => {
+      if (!activeRoot) throw new Error('No active workspace')
+      return printToPdf(args, mainWindow)
     }
   )
 

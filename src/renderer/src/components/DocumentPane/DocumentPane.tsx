@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Eye, Pencil, Columns2, List } from 'lucide-react'
+import { Eye, Pencil, Columns2, List, Printer } from 'lucide-react'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../Editor/MarkdownEditor'
 import { MarkdownPreview } from '../MarkdownView/MarkdownPreview'
 import { PropertiesPanel } from '../Properties/PropertiesPanel'
 import { Outline } from './Outline'
+import { PrintPreviewModal } from '../PrintPreviewModal'
 import { Backlinks, BrokenLinksStrip } from './Backlinks'
 import { PreviewFindBar } from './PreviewFindBar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
@@ -46,6 +47,7 @@ export function DocumentPane({
   // Stable key for CodeMirror — bumped on reload to force a re-init.
   const [resetKey, setResetKey] = useState(0)
   const [findOpen, setFindOpen] = useState(false)
+  const [printOpen, setPrintOpen] = useState(false)
   const editorRef = useRef<MarkdownEditorHandle>(null)
   const previewContentRef = useRef<HTMLDivElement>(null)
 
@@ -309,8 +311,25 @@ export function DocumentPane({
               <List size={14} />
             </button>
           )}
+          <button
+            onClick={() => setPrintOpen(true)}
+            title="Print to PDF"
+            className="inline-flex items-center rounded p-1 text-[var(--c-text-muted)] transition-colors hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]"
+          >
+            <Printer size={14} />
+          </button>
         </div>
       </div>
+
+      {printOpen && (
+        <PrintPreviewModal
+          filePath={filePath}
+          docDir={docDir}
+          workspaceRoot={workspaceRoot}
+          body={body}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
 
       <BrokenLinksStrip filePath={filePath} />
 

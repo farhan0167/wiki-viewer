@@ -15,6 +15,7 @@ import {
   type OpenWorkspaceResult,
   type PersistedWorkspaceState,
   type PingResult,
+  type PrintToPdfArgs,
   type RenameEntryArgs,
   type Schema,
   type SyncCloneArgs,
@@ -91,7 +92,9 @@ const api: WikiViewApi = {
     writeBody: (path: string, body: string) =>
       ipcRenderer.invoke(IpcChannels.fileWriteBody, path, body),
     writeFrontmatter: (path: string, frontmatter: Record<string, unknown>) =>
-      ipcRenderer.invoke(IpcChannels.fileWriteFrontmatter, path, frontmatter)
+      ipcRenderer.invoke(IpcChannels.fileWriteFrontmatter, path, frontmatter),
+    printToPdf: (args: PrintToPdfArgs): Promise<{ path: string } | null> =>
+      ipcRenderer.invoke(IpcChannels.filePrintToPdf, args)
   },
 
   dialog: {
