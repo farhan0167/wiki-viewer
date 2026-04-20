@@ -9,6 +9,20 @@ import { Backlinks, BrokenLinksStrip } from './Backlinks'
 import { PreviewFindBar } from './PreviewFindBar'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { basename, dirname } from '../../lib/path'
+
+/** Resolve a human-friendly title for the print header: explicit frontmatter
+ *  `title` wins; for a bundle (index.md) fall back to the bundle-directory
+ *  name; otherwise strip `.md` from the filename. */
+function derivePrintTitle(
+  filePath: string,
+  isBundle: boolean,
+  frontmatter: Record<string, unknown>
+): string {
+  const fm = frontmatter.title
+  if (typeof fm === 'string' && fm.trim()) return fm.trim()
+  if (isBundle) return basename(dirname(filePath)) || 'Untitled'
+  return basename(filePath).replace(/\.md$/i, '') || 'Untitled'
+}
 import { extractHeadings } from '@renderer/lib/headings'
 
 type Mode = 'preview' | 'source' | 'split'
@@ -327,6 +341,7 @@ export function DocumentPane({
           docDir={docDir}
           workspaceRoot={workspaceRoot}
           body={body}
+          title={derivePrintTitle(filePath, isBundle, frontmatter)}
           onClose={() => setPrintOpen(false)}
         />
       )}

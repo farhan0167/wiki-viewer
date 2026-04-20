@@ -8,6 +8,9 @@ interface Props {
   docDir: string
   workspaceRoot: string
   body: string
+  /** Printed as the H1 at the top of the first page. Falls back to the
+   *  filename; the modal never renders an empty title. */
+  title: string
   onClose(): void
 }
 
@@ -41,6 +44,7 @@ export function PrintPreviewModal({
   docDir,
   workspaceRoot,
   body,
+  title,
   onClose
 }: Props): ReactNode {
   // Mirrors Chromium's `printToPDF({ scale })` semantics: applied to the CSS
@@ -71,10 +75,12 @@ export function PrintPreviewModal({
     setBusy(true)
     setError(null)
     try {
-      // Grab the rendered HTML. Mermaid/Excalidraw blocks render client-side
-      // as SVG/canvas into this tree, so capturing innerHTML after mount gets
-      // them for free.
-      const root = previewRef.current?.querySelector('.markdown-body')
+      // Grab the rendered HTML from the print wrapper. The title we injected
+      // above the body is a sibling inside this root, so it's captured
+      // alongside the markdown content. Mermaid/Excalidraw blocks render
+      // client-side as SVG/canvas into this tree, so capturing innerHTML
+      // after mount gets them for free.
+      const root = previewRef.current
       const html = root?.innerHTML ?? ''
       const css = collectStylesheets()
       const name = basename(filePath).replace(/\.md$/i, '') || 'document'
@@ -206,7 +212,13 @@ export function PrintPreviewModal({
                   zoom: scale
                 }}
               >
-                <div ref={previewRef}>
+                {/* This wrapper is what handleSave captures. The title is
+                    rendered here (not inside MarkdownPreview) so it ships
+                    with the printed HTML as a proper H1. We re-use the
+                    .markdown-body class so existing h1 styling applies
+                    both on screen and in the PDF. */}
+                <div ref={previewRef} className="markdown-body">
+                  <h1 className="print-title">{title}</h1>
                   <MarkdownPreview
                     body={body}
                     docDir={docDir}

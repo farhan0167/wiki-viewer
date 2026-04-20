@@ -17,6 +17,36 @@ const PAGE_HTML = (body: string, css: string): string => `<!doctype html>
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       ${css}
+      /* Page-break hygiene. Loaded *after* the app stylesheet so these rules
+         win against any more-specific selectors from markdown.css. Keeps
+         indivisible blocks (code, tables, images, diagrams) from being
+         sliced across pages, and avoids stranding single lines of a
+         paragraph (widows/orphans) at page boundaries. Blocks taller than
+         one page still have to break — the engine silently ignores
+         break-inside when it has no choice. */
+      pre, .code-block, table, blockquote, figure, img,
+      .mermaid, .excalidraw-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      h1, h2, h3, h4, h5, h6 {
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      p, li {
+        orphans: 3;
+        widows: 3;
+      }
+      /* Printed document title. Sits above the body as a proper H1 and
+         stays on the same page as whatever follows it. margin-top: 0 so
+         the title hugs the page's top margin instead of inheriting the
+         markdown H1's top spacing. */
+      .print-title {
+        margin-top: 0;
+        margin-bottom: 0.75em;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
     </style>
   </head>
   <body>
