@@ -132,7 +132,7 @@ export function ExcalidrawBlock({ file, docDir, workspaceRoot }: Props): ReactNo
         setError((err as Error).message)
       })
     },
-    [absPath]
+    [absPath, fileExists]
   )
 
   const handleChange = useCallback(
