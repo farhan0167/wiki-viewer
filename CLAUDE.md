@@ -43,7 +43,7 @@ Three-layer Electron split with a shared types module:
 ### Entry kinds (determined by inspection, not config)
 
 - **document** — `.md` file.
-- **bundle** — folder containing a direct-child `.md` with `wikiview.role: index` in frontmatter. The folder *is* the document in the UI; the index file is hidden from `children`. `findDocumentByFilePath()` in [src/renderer/src/lib/tree.ts](src/renderer/src/lib/tree.ts) handles this aliasing — don't bypass it.
+- **bundle** — folder containing a direct-child `.md` with `wikiview.role: index` in frontmatter. The folder *is* the document in the UI; the index file is hidden from `children`. `findDocumentByFilePath()` in [src/renderer/src/lib/tree.ts](src/renderer/src/lib/tree.ts) handles this aliasing — don't bypass it. The query engine (`applyScope` in [src/renderer/src/lib/query.ts](src/renderer/src/lib/query.ts)) extends bundle semantics to database/embedded views: a query rooted outside a bundle never crosses into the bundle's interior, only its index. Bundle paths are derived from the workspace tree via `collectBundlePaths()` and passed through `QueryOptions.bundles`.
 - **database** — folder containing `.wvdb.json`. Children are queryable rows for table/board/list/gallery views.
 - **folder** / **asset** — everything else.
 
@@ -90,6 +90,7 @@ Each row lists: the claim, the source of truth in this codebase, and where it ap
 | Custom frontmatter property types live in `.wikiview/schema.json` | [src/main/schema.ts](src/main/schema.ts) `SCHEMA_REL` | §10 Document format; `.wikiview/` directory |
 | `wikiview:` frontmatter namespace reserved | shared convention, no single enforcement point | §10 Document format |
 | Embedded view fenced-block language tag `wikiview-view` | [src/renderer/src/lib/embeddedViews.ts](src/renderer/src/lib/embeddedViews.ts) | §10 Embedded views |
+| Database/embedded views respect bundle boundaries: only the bundle index appears as a row when the query is rooted outside the bundle | [src/renderer/src/lib/query.ts](src/renderer/src/lib/query.ts) `applyScope` + `isAllowedAcrossBundles` | §10 Bundles |
 
 ### Grep targets
 

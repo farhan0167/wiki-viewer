@@ -1,4 +1,4 @@
-import type { DatabaseEntry, Entry, FolderEntry } from '@shared/types'
+import type { BundleEntry, DatabaseEntry, Entry, FolderEntry } from '@shared/types'
 
 export function findEntryByPath(root: FolderEntry, path: string): Entry | null {
   if (root.path === path) return root
@@ -36,6 +36,23 @@ export function findDatabaseAncestor(
   }
   walk(root)
   return nearest
+}
+
+/** Workspace-relative POSIX paths of every bundle directory in the tree.
+ *  Used by the query engine to enforce bundle boundaries: queries scoped
+ *  outside a bundle see only the bundle's index, never its internal content. */
+export function collectBundlePaths(root: FolderEntry): Set<string> {
+  const out = new Set<string>()
+  const walk = (e: Entry): void => {
+    if (e.kind === 'bundle') {
+      out.add((e as BundleEntry).relPath)
+    }
+    if (e.kind === 'folder' || e.kind === 'bundle' || e.kind === 'database') {
+      for (const child of e.children) walk(child)
+    }
+  }
+  for (const child of root.children) walk(child)
+  return out
 }
 
 /** Find the Document entry whose underlying file is at `filePath` (handles bundle/index.md). */

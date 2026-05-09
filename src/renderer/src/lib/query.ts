@@ -106,11 +106,54 @@ export interface QueryOptions {
    * host markdown file's directory. Empty/undefined = whole workspace.
    */
   scopeRoot?: string
+  /**
+   * Workspace-relative POSIX paths of every bundle directory. When provided,
+   * the query refuses to cross a bundle boundary on the way down from the
+   * scope root: docs inside a bundle that lies strictly between scopeRoot and
+   * the doc are dropped, except the bundle's own index. A query rooted inside
+   * a bundle is unaffected by that bundle (it only respects bundles deeper
+   * than its own root). Omit to disable bundle-aware filtering.
+   */
+  bundles?: ReadonlySet<string>
 }
 
 function normalizeScopeRoot(scopeRoot: string | undefined): string {
   if (!scopeRoot) return ''
   return scopeRoot.replace(/^\/+|\/+$/g, '')
+}
+
+/** True when `inner` is a strict descendant of `outer` (both POSIX, no trailing slash). */
+function isStrictDescendant(inner: string, outer: string): boolean {
+  if (outer === '') return inner !== ''
+  return inner.startsWith(outer + '/')
+}
+
+/**
+ * A bundle stops a query at its boundary when it sits strictly between the
+ * scope root and the doc. A doc inside such a bundle is allowed only if it is
+ * that bundle's index (one segment past the bundle root, isBundleIndex true).
+ *
+ * If multiple bundles are nested between scopeRoot and the doc, the outermost
+ * one wins — the query never crosses that boundary, so deeper bundles never
+ * matter.
+ */
+function isAllowedAcrossBundles(
+  doc: IndexedDocument,
+  scopeRoot: string,
+  bundles: ReadonlySet<string>
+): boolean {
+  // Find the outermost bundle B with: scopeRoot ⊏ B ⊏ doc.relPath (strict).
+  let outermost: string | null = null
+  for (const b of bundles) {
+    if (!isStrictDescendant(b, scopeRoot)) continue
+    if (!isStrictDescendant(doc.relPath, b)) continue
+    if (outermost == null || b.length < outermost.length) outermost = b
+  }
+  if (outermost == null) return true
+  // Allow only the bundle's own index doc (direct child, role=index).
+  const slash = doc.relPath.indexOf('/', outermost.length + 1)
+  const isDirectChild = slash === -1
+  return isDirectChild && doc.isBundleIndex
 }
 
 /** Apply scope (directory + recursive flag + tags) to filter the candidate docs. */
@@ -137,6 +180,10 @@ export function applyScope(
   } else if (!recursive) {
     // Whole workspace, shallow: top-level files only (no '/').
     rows = rows.filter((d) => !d.relPath.includes('/'))
+  }
+
+  if (opts.bundles && opts.bundles.size > 0) {
+    rows = rows.filter((d) => isAllowedAcrossBundles(d, scopeRoot, opts.bundles!))
   }
 
   const requiredTags = def.scope?.tags ?? []

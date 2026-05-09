@@ -395,6 +395,8 @@ Apollo/
 
 Reach for a bundle whenever a doc grows unwieldy or sits alongside source files. Convention: `<Name>/<Name>.md` for the index (but any filename works — wiki-view identifies the index by frontmatter, not filename).
 
+Bundle boundaries are honoured by database views: if a bundle sits inside a database directory, only the bundle's index appears as a row — non-index `.md` files inside the bundle are bundle content, not separate rows. A database created *inside* a bundle is unaffected and queries normally below itself.
+
 #### Databases — read-only for you
 
 Databases are created and configured by the user through the UI. **Don't author `.wvdb.json` or invent databases.** When you find one, read the JSON to understand:

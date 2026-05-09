@@ -3,6 +3,8 @@ import type { IndexedDocument, Schema, ViewDefinition } from '@shared/types'
 import { useIndexStore } from '@renderer/stores/index'
 import { useSchemaStore, effectiveProperties } from '@renderer/stores/schema'
 import { asString, runQuery } from '@renderer/lib/query'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
+import { collectBundlePaths } from '@renderer/lib/tree'
 import { TableView } from './TableView'
 import { BoardView } from './BoardView'
 import { ListView } from './ListView'
@@ -33,10 +35,12 @@ export function ViewRenderer({
 }: Props): ReactNode {
   const documents = useIndexStore((s) => s.documents)
   const schema = useSchemaStore((s) => s.schema)
+  const tree = useWorkspaceStore((s) => s.workspace?.tree)
   const props = useMemo(() => effectiveProperties(schema, dbSchema), [schema, dbSchema])
+  const bundles = useMemo(() => (tree ? collectBundlePaths(tree) : undefined), [tree])
   const queried = useMemo(
-    () => runQuery(documents, def, { scopeRoot }),
-    [documents, def, scopeRoot]
+    () => runQuery(documents, def, { scopeRoot, bundles }),
+    [documents, def, scopeRoot, bundles]
   )
   const rows = useMemo(() => {
     const q = searchQuery?.trim().toLowerCase()
