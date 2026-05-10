@@ -74,20 +74,23 @@ export function ContentPane({
           isActive ? 'ring-1 ring-inset ring-[var(--c-accent)]/30' : ''
         }`}
       >
-        <TabStrip group={group} rightSlot={
-          canSplit ? (
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                onSplit()
-              }}
-              title="Split pane (Ctrl/⌘ \\)"
-              className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]"
-            >
-              <SplitSquareHorizontal size={12} />
-            </button>
-          ) : null
-        } />
+        <TabStrip
+          group={group}
+          rightSlot={
+            canSplit ? (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSplit()
+                }}
+                title="Split pane (Ctrl/⌘ \\)"
+                className="rounded p-1 text-[var(--c-text-soft)] hover:bg-[var(--c-bg-hover)] hover:text-[var(--c-text)]"
+              >
+                <SplitSquareHorizontal size={12} />
+              </button>
+            ) : null
+          }
+        />
         <div className="flex-1 overflow-hidden">
           {viewTarget?.kind === 'markdown' ? (
             <DocumentPane
@@ -99,7 +102,12 @@ export function ContentPane({
               onNavigate={navigateToPath}
             />
           ) : viewTarget?.kind === 'asset' ? (
-            <AssetPane entry={viewTarget.entry} externalChangeToken={externalChangeToken} />
+            <AssetPane
+              entry={viewTarget.entry}
+              externalChangeToken={externalChangeToken}
+              workspaceRoot={workspaceRoot}
+              onNavigate={navigateToPath}
+            />
           ) : viewTarget?.kind === 'database' ? (
             <DatabasePane
               dirPath={viewTarget.dirPath}

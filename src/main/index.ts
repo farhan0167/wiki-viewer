@@ -365,10 +365,39 @@ function registerIpc(): void {
     if (!activeRoot) throw new Error('No active workspace')
     assertInsideRoot(activeRoot, path)
     const { spawn } = await import('child_process')
+    const { resolve: resolvePath } = await import('path')
     // Windows ships the CLI as code.cmd, which requires shell resolution.
     const useShell = process.platform === 'win32'
+    // Always open the workspace root so VS Code picks up project context
+    // (pyproject.toml, .venv, etc.); pass the file as a second arg to focus it.
+    const isRoot = resolvePath(path) === resolvePath(activeRoot)
+
+    // Windows-side wiki-view pointed at a WSL share (\\wsl$\... or
+    // \\wsl.localhost\...): use --remote so VS Code spawns directly into the
+    // WSL extension host. Otherwise it opens a Windows-side window that can't
+    // see the Linux interpreter / .venv and prompts "Reopen Folder in WSL".
+    const wslMatch =
+      process.platform === 'win32'
+        ? /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)\\(.*)$/.exec(activeRoot)
+        : null
+
+    let args: string[]
+    if (wslMatch) {
+      const distro = wslMatch[1]
+      const uncToLinux = (unc: string): string => {
+        const m = /^\\\\(?:wsl\$|wsl\.localhost)\\[^\\]+\\(.*)$/.exec(unc)
+        return m ? '/' + m[1].replace(/\\/g, '/') : unc
+      }
+      const linuxRoot = uncToLinux(activeRoot)
+      const linuxPath = uncToLinux(path)
+      args = isRoot
+        ? ['--remote', `wsl+${distro}`, linuxRoot]
+        : ['--remote', `wsl+${distro}`, linuxRoot, linuxPath]
+    } else {
+      args = isRoot ? [activeRoot] : [activeRoot, path]
+    }
     await new Promise<void>((resolve, reject) => {
-      const child = spawn('code', [path], {
+      const child = spawn('code', args, {
         detached: true,
         stdio: 'ignore',
         shell: useShell
@@ -377,7 +406,7 @@ function registerIpc(): void {
         if (err.code === 'ENOENT') {
           reject(
             new Error(
-              "VS Code CLI not found. In VS Code, run \"Shell Command: Install 'code' command in PATH\"."
+              'VS Code CLI not found. In VS Code, run "Shell Command: Install \'code\' command in PATH".'
             )
           )
         } else {

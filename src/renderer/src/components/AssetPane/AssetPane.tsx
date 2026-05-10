@@ -5,14 +5,22 @@ import { classifyAsset } from '@renderer/lib/assetKind'
 import { ImageViewer } from './ImageViewer'
 import { PdfViewer } from './PdfViewer'
 import { CodeViewer } from './CodeViewer'
+import { NotebookViewer } from './NotebookViewer'
 import { UnknownViewer } from './UnknownViewer'
 
 interface Props {
   entry: AssetEntry
   externalChangeToken: number
+  workspaceRoot: string
+  onNavigate: (absPath: string) => void
 }
 
-export function AssetPane({ entry, externalChangeToken }: Props): ReactNode {
+export function AssetPane({
+  entry,
+  externalChangeToken,
+  workspaceRoot,
+  onNavigate
+}: Props): ReactNode {
   const kind = useMemo(() => classifyAsset(entry.ext), [entry.ext])
 
   return (
@@ -25,6 +33,14 @@ export function AssetPane({ entry, externalChangeToken }: Props): ReactNode {
         {kind === 'image' && <ImageViewer entry={entry} />}
         {kind === 'pdf' && <PdfViewer entry={entry} />}
         {kind === 'code' && <CodeViewer entry={entry} externalChangeToken={externalChangeToken} />}
+        {kind === 'notebook' && (
+          <NotebookViewer
+            entry={entry}
+            externalChangeToken={externalChangeToken}
+            workspaceRoot={workspaceRoot}
+            onNavigate={onNavigate}
+          />
+        )}
         {kind === 'unknown' && <UnknownViewer entry={entry} />}
       </div>
     </div>
