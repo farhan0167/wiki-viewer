@@ -367,7 +367,7 @@ tags: [draft]
 Body…
 ```
 
-Base keys: `title`, `created`, `updated` (ISO-8601), `tags`. Custom keys are user-defined; their types live in `.wikiview/schema.json`. The `wikiview:` namespace is reserved.
+Base keys: `title`, `created`, `updated` (ISO-8601), `tags`. Custom keys are user-defined; their types live in `.wikiview/schema.json` (workspace-global) or in the `schema` block of a database's `.wvdb.json` (per-database, overrides workspace by name). The `wikiview:` namespace is reserved.
 
 Always preserve the `---` fences and the blank line after them.
 
@@ -404,8 +404,19 @@ Databases are created and configured by the user through the UI. **Don't author 
 - `properties` — which frontmatter keys the user surfaces in the view.
 - `filters` / `groupBy` — which values partition rows.
 - `scope.recursive` — whether nested `.md` files also count as rows.
+- `schema` (optional) — per-database custom-property types, same shape as `.wikiview/schema.json` (`{ "properties": [{ "name": ..., "type": ... }] }`). Lets a database define types for properties that only its rows use.
 
 Use this to edit rows sensibly. Don't create new rows unless asked — that's a UI action.
+
+##### Schema resolution
+
+Property types resolve in three layers, with later layers overriding earlier by `name`:
+
+1. Base properties (`title`, `created`, `updated`, `tags`) — immutable.
+2. Workspace `.wikiview/schema.json` — properties shared across every database.
+3. Database `schema` inside `.wvdb.json` — properties specific to that database; overrides the workspace schema for matching names.
+
+**Design implication:** kind-specific custom properties (e.g. `status` for papers, `modality` for datasets) belong in the per-database `schema`. Only properties that genuinely span databases belong in `.wikiview/schema.json`. This is what keeps unrelated databases from sharing each other's column types.
 
 ### Links
 
@@ -453,8 +464,8 @@ App-managed, at the workspace root. Mixed contents: `schema.json` carries the us
 | `foo.md` | document |
 | `foo/` + child `.md` with `wikiview.role: index` | bundle `foo` |
 | `foo/` + `.wvdb.json` | database `foo` |
-| `.wvdb.json` | view definition (read-only for you) |
-| `.wikiview/schema.json` | custom property types (user-authored) |
+| `.wvdb.json` | view definition + optional per-database `schema` (read-only for you) |
+| `.wikiview/schema.json` | workspace-global custom property types (user-authored) |
 | `[text](other.md)` | tracked inline link |
 | `![[other]]` | transclusion |
 | ` ```wikiview-view ` fence | embedded live view |
