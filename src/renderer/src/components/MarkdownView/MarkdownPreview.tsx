@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import 'katex/dist/katex.min.css'
 import './markdown.css'
 import { renderMarkdown } from '@renderer/lib/markdown'
@@ -12,6 +12,7 @@ import {
   type EmbedExtract
 } from '@renderer/lib/transclusion'
 import { extractMermaid, type MermaidExtract } from '@renderer/lib/mermaidBlocks'
+import { setImageSize } from '@renderer/lib/imageSyntax'
 import {
   extractExcalidraw,
   type ExcalidrawExtract
@@ -31,11 +32,34 @@ function rewriteUrls(html: string, docDir: string, workspaceRoot: string): strin
   if (!html) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
 
+  let imgIndex = 0
   doc.querySelectorAll('img').forEach((img) => {
     const src = img.getAttribute('src')
     if (!src) return
     const resolved = resolveUrl(src, docDir, workspaceRoot)
     if (resolved?.type === 'asset') img.setAttribute('src', resolved.protocolUrl)
+    // Obsidian-style sizing: ![alt|400](path) or ![alt|400x300](path).
+    // Only treat the trailing |digits[xdigits] as size; anything else stays in alt.
+    const alt = img.getAttribute('alt') ?? ''
+    const sizeMatch = alt.match(/^(.*)\|(\d+)(?:x(\d+))?$/)
+    if (sizeMatch) {
+      const [, rest, w, h] = sizeMatch
+      img.setAttribute('alt', rest)
+      img.setAttribute('width', w)
+      if (h) img.setAttribute('height', h)
+    }
+    // Tag in source order so the drag handler can map back to the source body.
+    img.setAttribute('data-img-index', String(imgIndex++))
+    // Wrap in a span so we can layer a right-edge resize handle as a sibling
+    // (pseudo-elements can't attach to replaced elements like <img>).
+    const wrapper = doc.createElement('span')
+    wrapper.className = 'md-img-wrap'
+    img.parentNode?.insertBefore(wrapper, img)
+    wrapper.appendChild(img)
+    const handle = doc.createElement('span')
+    handle.className = 'md-img-handle'
+    handle.setAttribute('data-img-handle', '1')
+    wrapper.appendChild(handle)
   })
 
   doc.querySelectorAll('a').forEach((a) => {
@@ -118,6 +142,9 @@ interface Props {
   docDir: string
   workspaceRoot: string
   onNavigate(absPath: string): void
+  /** Called with a new body string when the user resizes an image. If omitted,
+   *  resize handles are hidden (read-only contexts: print preview, transclusions). */
+  onBodyChange?(next: string): void
   /** Current recursion depth for `![[...]]` embeds. Top-level is 0. */
   embedDepth?: number
 }
@@ -127,6 +154,7 @@ export function MarkdownPreview({
   docDir,
   workspaceRoot,
   onNavigate,
+  onBodyChange,
   embedDepth = 0
 }: Props): ReactNode {
   const [rawHtml, setRawHtml] = useState<string>('')
@@ -136,6 +164,51 @@ export function MarkdownPreview({
   const [mermaidBlocks, setMermaidBlocks] = useState<MermaidExtract['blocks']>([])
   const [excalidrawBlocks, setExcalidrawBlocks] = useState<ExcalidrawExtract['blocks']>([])
   const documents = useIndexStore((s) => s.documents)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const bodyRef = useRef(body)
+  useEffect(() => {
+    bodyRef.current = body
+  }, [body])
+
+  const handleImagePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>): void => {
+      if (!onBodyChange) return
+      const target = e.target as HTMLElement
+      const handle = target.closest('[data-img-handle]') as HTMLElement | null
+      if (!handle) return
+      const wrap = handle.parentElement
+      const img = wrap?.querySelector('img') as HTMLImageElement | null
+      if (!img) return
+      const indexAttr = img.getAttribute('data-img-index')
+      if (indexAttr === null) return
+      const sourceIndex = Number(indexAttr)
+      const rect = img.getBoundingClientRect()
+      e.preventDefault()
+      handle.setPointerCapture(e.pointerId)
+      wrap?.classList.add('is-resizing')
+      const startX = e.clientX
+      const startW = rect.width
+
+      const onMove = (ev: PointerEvent): void => {
+        const next = Math.max(40, Math.round(startW + (ev.clientX - startX)))
+        img.style.width = `${next}px`
+      }
+      const onUp = (ev: PointerEvent): void => {
+        handle.removeEventListener('pointermove', onMove)
+        handle.removeEventListener('pointerup', onUp)
+        handle.removeEventListener('pointercancel', onUp)
+        wrap?.classList.remove('is-resizing')
+        const finalW = Math.max(40, Math.round(startW + (ev.clientX - startX)))
+        if (Math.abs(finalW - startW) >= 2) {
+          onBodyChange(setImageSize(bodyRef.current, sourceIndex, finalW))
+        }
+      }
+      handle.addEventListener('pointermove', onMove)
+      handle.addEventListener('pointerup', onUp)
+      handle.addEventListener('pointercancel', onUp)
+    },
+    [onBodyChange]
+  )
 
   const currentDocPath = useMemo(() => docDir + '/_.md', [docDir])
 
@@ -229,7 +302,12 @@ export function MarkdownPreview({
   }
 
   return (
-    <div onClick={handleClick} className="markdown-body">
+    <div
+      ref={containerRef}
+      onClick={handleClick}
+      onPointerDown={handleImagePointerDown}
+      className={`markdown-body${onBodyChange ? ' markdown-body--editable' : ''}`}
+    >
       {segments.map((seg, i) => {
         if (seg.type === 'html') {
           return (

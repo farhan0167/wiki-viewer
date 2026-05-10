@@ -255,6 +255,54 @@
   max-width: 100%;
   border-radius: 4px;
   display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.markdown-body .md-img-wrap {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.markdown-body .md-img-handle {
+  display: none;
+}
+
+.markdown-body--editable .md-img-handle {
+  display: block;
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 10px;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.markdown-body--editable .md-img-wrap:hover .md-img-handle::after,
+.markdown-body--editable .md-img-wrap.is-resizing .md-img-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 36px;
+  max-height: 60%;
+  background: var(--c-accent, #3b82f6);
+  border-radius: 2px;
+  opacity: 0.8;
+}
+
+/* Hide handle in print output. */
+@media print {
+  .markdown-body .md-img-handle {
+    display: none !important;
+  }
 }
 
 /* ─── Mermaid expand ─── */

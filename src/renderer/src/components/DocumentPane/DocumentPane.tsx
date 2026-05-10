@@ -408,6 +408,17 @@ export function DocumentPane({
                       docDir={docDir}
                       workspaceRoot={workspaceRoot}
                       onNavigate={onNavigate}
+                      onBodyChange={
+                        mode === 'preview'
+                          ? (next): void => {
+                              setBody(next)
+                              void window.api.file.writeBody(filePath, next).then((result) => {
+                                setDiskBody(next)
+                                setFrontmatter(result.frontmatter)
+                              })
+                            }
+                          : undefined
+                      }
                     />
                   </div>
                 </div>
