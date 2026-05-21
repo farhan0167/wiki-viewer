@@ -89,7 +89,9 @@ function detectWsl(): WslInfo {
       wslCache = { available: true, defaultDistro: distros[0] }
     }
   } catch {
-    wslCache = {
+    // Don't cache failure — WSL may not be in PATH yet on a cold boot.
+    // Next call will retry, and once WSL is ready it will cache successfully.
+    return {
       available: false,
       defaultDistro: null,
       reason:
@@ -182,6 +184,7 @@ function basename(p: string): string {
   const i = p.lastIndexOf('/')
   return i >= 0 ? p.slice(i + 1) : p
 }
+
 
 // ───────────────────────── Public API ─────────────────────────
 

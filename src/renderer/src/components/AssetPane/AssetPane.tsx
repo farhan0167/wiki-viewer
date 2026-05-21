@@ -6,6 +6,7 @@ import { ImageViewer } from './ImageViewer'
 import { PdfViewer } from './PdfViewer'
 import { CodeViewer } from './CodeViewer'
 import { NotebookViewer } from './NotebookViewer'
+import { HtmlViewer } from './HtmlViewer'
 import { UnknownViewer } from './UnknownViewer'
 
 interface Props {
@@ -41,6 +42,7 @@ export function AssetPane({
             onNavigate={onNavigate}
           />
         )}
+        {kind === 'html' && <HtmlViewer entry={entry} externalChangeToken={externalChangeToken} />}
         {kind === 'unknown' && <UnknownViewer entry={entry} />}
       </div>
     </div>

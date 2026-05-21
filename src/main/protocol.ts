@@ -46,6 +46,14 @@ function urlPathToOsPath(pathname: string): string {
  * URLs look like `wikiview://local/<absolute path>` where the path uses
  * forward slashes (drive letters / UNC hosts reconstructed on Windows).
  */
+const HTML_CSP =
+  "default-src 'self' wikiview: data: blob:; " +
+  "script-src 'unsafe-inline' 'unsafe-eval' wikiview: data: blob:; " +
+  "style-src 'unsafe-inline' wikiview: data: blob:; " +
+  'img-src * data: blob: wikiview:; ' +
+  'connect-src * data: blob: wikiview:; ' +
+  'font-src * data: blob: wikiview:;'
+
 export function handleProtocol(getActiveRoot: () => string | null): void {
   protocol.handle(SCHEME, async (request) => {
     try {
@@ -54,7 +62,20 @@ export function handleProtocol(getActiveRoot: () => string | null): void {
       const root = getActiveRoot()
       if (!root) return new Response('No active workspace', { status: 403 })
       assertInsideRoot(root, absPath)
-      return net.fetch(pathToFileURL(absPath).toString())
+      const response = await net.fetch(pathToFileURL(absPath).toString())
+      // Inject a permissive CSP for HTML files so inline scripts and styles
+      // work when the file is loaded in the HTML viewer iframe.
+      const ext = absPath.split('.').pop()?.toLowerCase() ?? ''
+      if (ext === 'html' || ext === 'htm') {
+        const headers = new Headers(response.headers)
+        headers.set('Content-Security-Policy', HTML_CSP)
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers
+        })
+      }
+      return response
     } catch (err) {
       return new Response(`${(err as Error).message}`, { status: 400 })
     }

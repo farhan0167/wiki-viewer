@@ -1,11 +1,13 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { SplitSquareHorizontal } from 'lucide-react'
 import { dirname } from '../../lib/path'
 import { useWorkspaceStore, type TabGroup, type Tab } from '../../stores/workspace'
+import type { AssetEntry } from '@shared/types'
 import { findEntryByPath } from '../../lib/tree'
 import { navigateToPath as navigateToPathHelper } from '../../lib/navigate'
 import { DocumentPane } from '../DocumentPane/DocumentPane'
 import { AssetPane } from '../AssetPane/AssetPane'
+import { HtmlViewer } from '../AssetPane/HtmlViewer'
 import { DatabasePane } from '../DatabasePane/DatabasePane'
 import { PaneContext } from './PaneContext'
 import { TabStrip } from './TabStrip'
@@ -66,6 +68,24 @@ export function ContentPane({
     navigateToPathHelper(absPath, group.id)
   }
 
+  // Keep up to 3 HTML asset entries alive so iframe state survives navigation.
+  const htmlLruRef = useRef<AssetEntry[]>([])
+  const activeHtmlEntry =
+    viewTarget?.kind === 'asset' &&
+    (viewTarget.entry.ext === 'html' || viewTarget.entry.ext === 'htm')
+      ? viewTarget.entry
+      : null
+  const htmlCache = useMemo(() => {
+    if (activeHtmlEntry) {
+      const lru = htmlLruRef.current.filter((e) => e.path !== activeHtmlEntry.path)
+      lru.push(activeHtmlEntry)
+      if (lru.length > 3) lru.shift()
+      htmlLruRef.current = lru
+    }
+    return htmlLruRef.current
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHtmlEntry?.path])
+
   return (
     <PaneContext.Provider value={group.id}>
       <div
@@ -92,32 +112,44 @@ export function ContentPane({
           }
         />
         <div className="flex-1 overflow-hidden">
-          {viewTarget?.kind === 'markdown' ? (
-            <DocumentPane
-              filePath={viewTarget.filePath}
-              docDir={viewTarget.docDir}
-              isBundle={viewTarget.isBundle}
-              workspaceRoot={workspaceRoot}
-              externalChangeToken={externalChangeToken}
-              onNavigate={navigateToPath}
-            />
-          ) : viewTarget?.kind === 'asset' ? (
-            <AssetPane
-              entry={viewTarget.entry}
-              externalChangeToken={externalChangeToken}
-              workspaceRoot={workspaceRoot}
-              onNavigate={navigateToPath}
-            />
-          ) : viewTarget?.kind === 'database' ? (
-            <DatabasePane
-              dirPath={viewTarget.dirPath}
-              name={viewTarget.name}
-              workspaceRoot={workspaceRoot}
-              onNavigate={navigateToPath}
-            />
-          ) : (
-            <EmptyPanePlaceholder />
-          )}
+          {/* Cached HTML viewers — kept mounted to preserve iframe state */}
+          {htmlCache.map((cachedEntry) => (
+            <div
+              key={cachedEntry.path}
+              className="h-full w-full"
+              style={{ display: activeHtmlEntry?.path === cachedEntry.path ? undefined : 'none' }}
+            >
+              <HtmlViewer entry={cachedEntry} externalChangeToken={externalChangeToken} />
+            </div>
+          ))}
+          {/* All other content — only rendered when active */}
+          {!activeHtmlEntry &&
+            (viewTarget?.kind === 'markdown' ? (
+              <DocumentPane
+                filePath={viewTarget.filePath}
+                docDir={viewTarget.docDir}
+                isBundle={viewTarget.isBundle}
+                workspaceRoot={workspaceRoot}
+                externalChangeToken={externalChangeToken}
+                onNavigate={navigateToPath}
+              />
+            ) : viewTarget?.kind === 'asset' ? (
+              <AssetPane
+                entry={viewTarget.entry}
+                externalChangeToken={externalChangeToken}
+                workspaceRoot={workspaceRoot}
+                onNavigate={navigateToPath}
+              />
+            ) : viewTarget?.kind === 'database' ? (
+              <DatabasePane
+                dirPath={viewTarget.dirPath}
+                name={viewTarget.name}
+                workspaceRoot={workspaceRoot}
+                onNavigate={navigateToPath}
+              />
+            ) : (
+              <EmptyPanePlaceholder />
+            ))}
         </div>
       </div>
     </PaneContext.Provider>

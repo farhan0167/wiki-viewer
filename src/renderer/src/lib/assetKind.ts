@@ -14,7 +14,7 @@ import { java } from '@codemirror/lang-java'
 import { php } from '@codemirror/lang-php'
 import { markdown } from '@codemirror/lang-markdown'
 
-export type AssetKind = 'image' | 'pdf' | 'code' | 'notebook' | 'unknown'
+export type AssetKind = 'image' | 'pdf' | 'code' | 'notebook' | 'html' | 'unknown'
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico'])
 
@@ -84,6 +84,7 @@ export function classifyAsset(ext: string): AssetKind {
   if (IMAGE_EXTS.has(e)) return 'image'
   if (e === 'pdf') return 'pdf'
   if (e === 'ipynb') return 'notebook'
+  if (e === 'html' || e === 'htm') return 'html'
   if (e in CODE_EXT_TO_LANG) return 'code'
   return 'unknown'
 }
