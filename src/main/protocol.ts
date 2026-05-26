@@ -1,7 +1,11 @@
 import { protocol, net } from 'electron'
+import { promises as fs } from 'fs'
 import { pathToFileURL } from 'url'
 import { sep } from 'path'
+import { ANNOTATION_AGENT_PATHNAME } from '@shared/types'
 import { assertInsideRoot } from './workspace'
+// Bundled at build time; copied next to the main bundle so the path resolves at runtime.
+import agentAssetPath from '../../resources/annot-agent.js?asset'
 
 export const SCHEME = 'wikiview'
 
@@ -54,22 +58,50 @@ const HTML_CSP =
   'connect-src * data: blob: wikiview:; ' +
   'font-src * data: blob: wikiview:;'
 
+/** Absolute wikiview:// URL the HTML viewer injects to load the in-frame agent. */
+export const agentScriptUrl = `${SCHEME}://local${ANNOTATION_AGENT_PATHNAME}`
+
+/** `<script>` tag injected into served HTML so the in-frame annotation agent runs. */
+const AGENT_TAG = `<script src="${agentScriptUrl}"></script>`
+
+/** Insert the agent tag just before </head> (fallback: prepend) so it loads with the page. */
+function injectAgent(html: string): string {
+  const headClose = /<\/head\s*>/i
+  if (headClose.test(html)) return html.replace(headClose, `${AGENT_TAG}$&`)
+  const bodyOpen = /<body[^>]*>/i
+  if (bodyOpen.test(html)) return html.replace(bodyOpen, `$&${AGENT_TAG}`)
+  return AGENT_TAG + html
+}
+
 export function handleProtocol(getActiveRoot: () => string | null): void {
   protocol.handle(SCHEME, async (request) => {
     try {
       const url = new URL(request.url)
+
+      // App-internal asset: the in-frame annotation agent. Served from packaged
+      // resources, NOT the workspace — so it bypasses the root check.
+      if (url.pathname === ANNOTATION_AGENT_PATHNAME) {
+        const js = await fs.readFile(agentAssetPath, 'utf8')
+        return new Response(js, {
+          status: 200,
+          headers: { 'Content-Type': 'text/javascript; charset=utf-8' }
+        })
+      }
+
       const absPath = urlPathToOsPath(url.pathname)
       const root = getActiveRoot()
       if (!root) return new Response('No active workspace', { status: 403 })
       assertInsideRoot(root, absPath)
       const response = await net.fetch(pathToFileURL(absPath).toString())
       // Inject a permissive CSP for HTML files so inline scripts and styles
-      // work when the file is loaded in the HTML viewer iframe.
+      // work when the file is loaded in the HTML viewer iframe, plus the
+      // annotation agent so highlighting works inside the (cross-origin) frame.
       const ext = absPath.split('.').pop()?.toLowerCase() ?? ''
       if (ext === 'html' || ext === 'htm') {
         const headers = new Headers(response.headers)
         headers.set('Content-Security-Policy', HTML_CSP)
-        return new Response(response.body, {
+        const html = injectAgent(await response.text())
+        return new Response(html, {
           status: response.status,
           statusText: response.statusText,
           headers

@@ -45,6 +45,11 @@
   --c-accent: rgb(35, 131, 226);
   --c-accent-soft: rgba(35, 131, 226, 0.14);
   --c-danger: rgb(212, 76, 71);
+
+  /* Annotation highlight colors (light). */
+  --c-annot-yellow: rgba(255, 212, 0, 0.40);
+  --c-annot-green: rgba(108, 214, 130, 0.40);
+  --c-annot-pink: rgba(255, 138, 184, 0.40);
 }
 
 .theme-dark {
@@ -61,6 +66,31 @@
   --c-accent: rgb(82, 156, 233);
   --c-accent-soft: rgba(82, 156, 233, 0.18);
   --c-danger: rgb(226, 119, 115);
+
+  /* Annotation highlight colors (dark) — lower alpha so text stays legible. */
+  --c-annot-yellow: rgba(255, 212, 0, 0.30);
+  --c-annot-green: rgba(108, 214, 130, 0.28);
+  --c-annot-pink: rgba(255, 138, 184, 0.30);
+}
+
+/* Keep the text selection visibly painted while the annotation toolbar is open.
+   When focus shifts to the floating toolbar the selection goes "inactive" and
+   Chromium stops painting its default blue, so the user can't see what they're
+   about to highlight. An explicit ::selection color stays visible regardless.
+   Must be top-level: `::selection` is unreliable behind a descendant combinator. */
+::selection {
+  background-color: rgba(53, 116, 240, 0.4);
+}
+
+/* Annotation highlights, painted via the CSS Custom Highlight API (no <mark> nodes). */
+::highlight(wv-annot-yellow) {
+  background-color: var(--c-annot-yellow);
+}
+::highlight(wv-annot-green) {
+  background-color: var(--c-annot-green);
+}
+::highlight(wv-annot-pink) {
+  background-color: var(--c-annot-pink);
 }
 
 html,

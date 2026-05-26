@@ -299,6 +299,106 @@ export interface ViewDefinition {
   columnWidths?: Record<string, number>
 }
 
+// ───────────────────────── Annotations (highlights & notes) ─────────────────────────
+
+/** A single highlight (with an optional margin note) over a document's rendered text.
+ *  Selectors are computed against *rendered plain text*, never the source — see
+ *  `.claude/specifications/annotations-spec.md` §3. */
+export interface Annotation {
+  /** Stable id, generated once at creation. */
+  id: string
+  // --- selectors, tried in priority order on load ---
+  /** The highlighted rendered text. */
+  exact: string
+  /** ~32 chars of rendered text before `exact` (disambiguates duplicates). */
+  prefix: string
+  /** ~32 chars of rendered text after `exact`. */
+  suffix: string
+  /** Offset into rendered plain text — a resolve HINT, refreshed on each successful anchor. */
+  textPosition: { start: number; end: number }
+  // --- payload ---
+  color: AnnotationColor
+  /** Optional plain-text margin note. */
+  note: string | null
+  /** ISO timestamp. */
+  createdAt: string
+  /** ISO timestamp. */
+  updatedAt: string
+}
+
+export type AnnotationColor = 'yellow' | 'green' | 'pink'
+
+export const ANNOTATION_COLORS: AnnotationColor[] = ['yellow', 'green', 'pink']
+
+/** Per-file sidecar shape, stored under `.wikiview/annotations/<hash>.json`. */
+export interface AnnotationFile {
+  version: 1
+  /** Workspace-relative POSIX path of the annotated file, for integrity / rename recovery. */
+  docPath: string
+  /** Which viewer produced these anchors. v1: markdown only. */
+  format: 'markdown' | 'html'
+  annotations: Annotation[]
+}
+
+// ── HTML annotation bridge (parent ↔ in-frame agent over postMessage) ──
+//
+// The HTML viewer's iframe is cross-origin to the parent renderer (file:// vs
+// wikiview://), so the parent can't touch the frame's DOM. Instead a small agent
+// injected into the frame does all DOM work (resolve, paint, select, hit-test)
+// and exchanges these messages with the parent. Both sides import these types;
+// the agent bundles them in. See `.claude/specifications/annotations-spec.md` §5.2.
+
+/** The selector subset the agent needs to resolve + paint one highlight. */
+export interface AnnotationPaintInput {
+  id: string
+  exact: string
+  prefix: string
+  suffix: string
+  textPosition: { start: number; end: number }
+  color: AnnotationColor
+}
+
+/** A placed highlight's bounding box, in *frame-viewport* coordinates. */
+export interface AnnotationPlacement {
+  id: string
+  top: number
+  left: number
+  width: number
+  height: number
+}
+
+/** A live selection captured in the frame: anchor bundle + rect in frame coords. */
+export interface AnnotationSelectionReport {
+  bundle: {
+    exact: string
+    prefix: string
+    suffix: string
+    textPosition: { start: number; end: number }
+  }
+  rect: { top: number; left: number; width: number; height: number }
+}
+
+/** Messages the parent sends into the frame. */
+export type AnnotationHostMessage =
+  | { t: 'wv-annot:init' }
+  | { t: 'wv-annot:render'; annotations: AnnotationPaintInput[]; dark: boolean }
+  | { t: 'wv-annot:scrollto'; id: string }
+
+/** Messages the frame agent sends back to the parent. */
+export type AnnotationFrameMessage =
+  | { t: 'wv-annot:ready' }
+  | { t: 'wv-annot:rendered'; placed: AnnotationPlacement[]; orphans: string[] }
+  | { t: 'wv-annot:selection'; selection: AnnotationSelectionReport | null }
+  | { t: 'wv-annot:click'; id: string | null }
+  | { t: 'wv-annot:contentchange' }
+
+/**
+ * Sentinel URL pathname the protocol handler recognizes and serves the agent IIFE
+ * from app resources (NOT a workspace file — bypasses the root check). The viewer
+ * injects `<script src="wikiview://local/__wikiview/annot-agent.js">`.
+ */
+export const ANNOTATION_AGENT_PATHNAME = '/__wikiview/annot-agent.js'
+
 // ───────────────────────── Settings (M10) ─────────────────────────
 
 export type ThemePreference = 'light' | 'dark' | 'system'
@@ -579,6 +679,15 @@ export interface WikiViewApi {
     write(path: string, def: ViewDefinition): Promise<ViewDefinition>
   }
 
+  annotations: {
+    /** Read the annotation sidecar for a document (absolute path). Returns an
+     *  empty list when no sidecar exists. */
+    read(docPath: string): Promise<AnnotationFile>
+    /** Replace the annotation sidecar for a document. Writing an empty list
+     *  trashes the sidecar. Returns the persisted file. */
+    write(docPath: string, annotations: Annotation[]): Promise<AnnotationFile>
+  }
+
   settings: {
     read(): Promise<AppSettings>
     write(next: AppSettings): Promise<AppSettings>
@@ -718,6 +827,9 @@ export const IpcChannels = {
 
   viewRead: 'wikiview:view.read',
   viewWrite: 'wikiview:view.write',
+
+  annotationsRead: 'wikiview:annotations.read',
+  annotationsWrite: 'wikiview:annotations.write',
 
   settingsRead: 'wikiview:settings.read',
   settingsWrite: 'wikiview:settings.write',

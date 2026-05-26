@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Eye, Pencil, Columns2, List, Printer } from 'lucide-react'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../Editor/MarkdownEditor'
-import { MarkdownPreview } from '../MarkdownView/MarkdownPreview'
 import { PropertiesPanel } from '../Properties/PropertiesPanel'
 import { Outline } from './Outline'
 import { PrintPreviewModal } from '../PrintPreviewModal'
 import { Backlinks, BrokenLinksStrip } from './Backlinks'
 import { PreviewFindBar } from './PreviewFindBar'
+import { MarkdownAnnotated } from './MarkdownAnnotated'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { basename, dirname } from '../../lib/path'
 
@@ -68,30 +68,27 @@ export function DocumentPane({
   const dirty = body !== diskBody
 
   // Load the file (or reload after external change).
-  const reload = useCallback(
-    async (path: string): Promise<void> => {
-      setLoading(true)
-      setError(null)
-      setConflict(null)
-      try {
-        const file = await window.api.file.read(path)
-        if (file.kind !== 'markdown') {
-          setError('Not a markdown file')
-          setLoading(false)
-          return
-        }
-        setBody(file.body)
-        setDiskBody(file.body)
-        setFrontmatter(file.frontmatter)
-        setResetKey((k) => k + 1)
+  const reload = useCallback(async (path: string): Promise<void> => {
+    setLoading(true)
+    setError(null)
+    setConflict(null)
+    try {
+      const file = await window.api.file.read(path)
+      if (file.kind !== 'markdown') {
+        setError('Not a markdown file')
         setLoading(false)
-      } catch (err) {
-        setError((err as Error).message)
-        setLoading(false)
+        return
       }
-    },
-    []
-  )
+      setBody(file.body)
+      setDiskBody(file.body)
+      setFrontmatter(file.frontmatter)
+      setResetKey((k) => k + 1)
+      setLoading(false)
+    } catch (err) {
+      setError((err as Error).message)
+      setLoading(false)
+    }
+  }, [])
 
   // Load on mount / when filePath changes.
   useEffect(() => {
@@ -175,6 +172,19 @@ export function DocumentPane({
       } catch (err) {
         setError((err as Error).message)
       }
+    },
+    [filePath]
+  )
+
+  // Stable identity so memo(MarkdownPreview) skips re-renders when the
+  // annotation layer re-renders MarkdownAnnotated on selection.
+  const handleBodyChange = useCallback(
+    (next: string): void => {
+      setBody(next)
+      void window.api.file.writeBody(filePath, next).then((result) => {
+        setDiskBody(next)
+        setFrontmatter(result.frontmatter)
+      })
     },
     [filePath]
   )
@@ -307,7 +317,11 @@ export function DocumentPane({
       <div className="flex items-center justify-between px-4 py-1.5 text-[12px] text-[var(--c-text-soft)]">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate">{filePath}</span>
-          {dirty && <span className="text-[var(--c-accent)]" title="Unsaved">●</span>}
+          {dirty && (
+            <span className="text-[var(--c-accent)]" title="Unsaved">
+              ●
+            </span>
+          )}
           {saving && <span className="text-[var(--c-text-soft)]">saving…</span>}
         </div>
         <div className="flex items-center gap-2">
@@ -381,10 +395,7 @@ export function DocumentPane({
               />
             )}
             <div className="flex min-h-0 flex-1">
-              <div
-                ref={setPreviewScrollEl}
-                className="flex-1 overflow-auto"
-              >
+              <div ref={setPreviewScrollEl} className="flex-1 overflow-auto">
                 <div ref={previewContentRef}>
                   <div className="mx-auto w-full max-w-[740px] px-12 pt-24">
                     <TitleInput
@@ -402,25 +413,15 @@ export function DocumentPane({
                     </div>
                     <Backlinks filePath={filePath} onNavigate={onNavigate} />
                   </div>
-                  <div className="mx-auto mt-12 w-full max-w-[740px] px-12 pb-32">
-                    <MarkdownPreview
-                      body={body}
-                      docDir={docDir}
-                      workspaceRoot={workspaceRoot}
-                      onNavigate={onNavigate}
-                      onBodyChange={
-                        mode === 'preview'
-                          ? (next): void => {
-                              setBody(next)
-                              void window.api.file.writeBody(filePath, next).then((result) => {
-                                setDiskBody(next)
-                                setFrontmatter(result.frontmatter)
-                              })
-                            }
-                          : undefined
-                      }
-                    />
-                  </div>
+                  <MarkdownAnnotated
+                    filePath={filePath}
+                    docDir={docDir}
+                    workspaceRoot={workspaceRoot}
+                    body={body}
+                    contentVersion={resetKey}
+                    onNavigate={onNavigate}
+                    onBodyChange={mode === 'preview' ? handleBodyChange : undefined}
+                  />
                 </div>
               </div>
               {outlineOpen && mode === 'preview' && (
@@ -516,10 +517,7 @@ function TitleInput({
  * headings inside transcluded embeds for the same reason — they're not in
  * our parsed heading list.
  */
-function findTopmostVisibleHeadingLine(
-  scrollContainer: HTMLElement,
-  body: string
-): number | null {
+function findTopmostVisibleHeadingLine(scrollContainer: HTMLElement, body: string): number | null {
   const headings = extractHeadings(body)
   if (headings.length === 0) return null
   const all = scrollContainer.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')
@@ -555,10 +553,7 @@ function findTopmostVisibleHeadingLine(
  * onto the source body's line count. Rough but always-works, and degrades
  * gracefully for short docs. Only used when no heading landmark is usable.
  */
-function proportionalSourceLine(
-  scrollContainer: HTMLElement,
-  body: string
-): number {
+function proportionalSourceLine(scrollContainer: HTMLElement, body: string): number {
   const scrollable = scrollContainer.scrollHeight - scrollContainer.clientHeight
   const ratio = scrollable > 0 ? scrollContainer.scrollTop / scrollable : 0
   const clamped = Math.max(0, Math.min(1, ratio))
@@ -582,13 +577,7 @@ function isUnsafeName(name: string): string | null {
   return null
 }
 
-function SegmentedMode({
-  mode,
-  onChange
-}: {
-  mode: Mode
-  onChange(m: Mode): void
-}): ReactNode {
+function SegmentedMode({ mode, onChange }: { mode: Mode; onChange(m: Mode): void }): ReactNode {
   const items: { id: Mode; label: string; icon: ReactNode }[] = [
     { id: 'preview', label: 'Preview', icon: <Eye size={12} /> },
     { id: 'split', label: 'Split', icon: <Columns2 size={12} /> },

@@ -445,7 +445,42 @@ JSON body is a view definition; scope defaults to the host doc's directory. Usua
 
 ### `.wikiview/` directory
 
-App-managed, at the workspace root. Mixed contents: `schema.json` carries the user's custom property types (hand-editable only if you know what you're doing); `link-cache.json`, `workspace.json`, `sync.json`, `sync-state.json`, `credentials.enc`, `conflicts/`, `staging/` are regenerable or app-private. Never put user content in `.wikiview/`.
+App-managed, at the workspace root. Mixed contents: `schema.json` carries the user's custom property types (hand-editable only if you know what you're doing); `annotations/` holds the user's highlights and margin notes (see below); `link-cache.json`, `workspace.json`, `sync.json`, `sync-state.json`, `credentials.enc`, `conflicts/`, `staging/` are regenerable or app-private. Never put user content in `.wikiview/`.
+
+### Annotations (highlights & notes)
+
+Users highlight passages and attach margin notes in the wiki-view UI. Each annotation stores the highlighted text plus a short slice of surrounding text (so it survives edits), an optional note, and a colour. They live in `.wikiview/annotations/`, one JSON file per annotated document. **The UI owns these — don't create or edit them by hand — but you can read them** when the user asks (e.g. "list my highlights in X", "summarise what I flagged").
+
+The filename is the SHA-1 of the document's workspace-relative, forward-slash path, truncated to the first 16 hex chars, plus `.json`. To find the sidecar for `docs/foo.md`:
+
+```bash
+h=$(printf 'docs/foo.md' | sha1sum | cut -c1-16)   # forward slashes; NO trailing newline (printf, not echo)
+cat ".wikiview/annotations/$h.json"
+```
+
+The file looks like:
+
+```json
+{
+  "version": 1,
+  "docPath": "docs/foo.md",
+  "format": "markdown",
+  "annotations": [
+    {
+      "id": "an-…",
+      "exact": "the highlighted text",
+      "prefix": "…text just before…",
+      "suffix": "…text just after…",
+      "color": "yellow",
+      "note": "the user's margin note, or null",
+      "createdAt": "2026-04-19T10:00:00.000Z",
+      "updatedAt": "2026-04-19T10:00:00.000Z"
+    }
+  ]
+}
+```
+
+Read `exact` for what was highlighted and `note` for any attached comment; `color` is one of `yellow`/`green`/`pink`. (`prefix`/`suffix`/`textPosition` are anchoring hints — ignore them when reading.) A document with no highlights simply has no file.
 
 ### Rules for editing
 
@@ -466,6 +501,7 @@ App-managed, at the workspace root. Mixed contents: `schema.json` carries the us
 | `foo/` + `.wvdb.json` | database `foo` |
 | `.wvdb.json` | view definition + optional per-database `schema` (read-only for you) |
 | `.wikiview/schema.json` | workspace-global custom property types (user-authored) |
+| `.wikiview/annotations/<hash>.json` | a doc's highlights + notes (UI-authored; readable, don't hand-edit) |
 | `[text](other.md)` | tracked inline link |
 | `![[other]]` | transclusion |
 | ` ```wikiview-view ` fence | embedded live view |

@@ -768,6 +768,37 @@ merges them via `effectiveProperties()` in
 `updated` field gets stamped automatically by every write; `created`
 is seeded on entry creation and never rewritten.
 
+### The `.wikiview/` directory
+
+App-managed metadata at the workspace root. It never appears in the
+tree (it's a hardcoded ignore in `workspace.ts`), but it is **not**
+uniformly local: it mixes workspace *content* that must follow the
+workspace across devices with device-*local* app state.
+
+```
+.wikiview/
+├── schema.json        ← SYNCS · custom property types (schema.ts)
+├── annotations/       ← SYNCS · highlights + notes, one JSON per doc (annotations.ts)
+│   └── <doc-rel-path>.json
+├── workspace.json     ← local · tab/group layout + workspace identity
+├── sync.json          ← local · sync configuration
+├── sync-state.json    ← local · this device's sync bookkeeping
+├── credentials.enc    ← local · encrypted sync credentials
+├── link-cache.json    ← local · regenerable link graph cache (indexer.ts)
+├── conflicts/         ← local · conflict copies from sync
+└── staging/           ← local · in-flight sync downloads
+```
+
+The sync split is enforced in [sync/manifest.ts](../src/main/sync/manifest.ts):
+the walker skips `.wikiview/` wholesale **except** the paths in
+`SYNCED_WIKIVIEW_PATHS` (`schema.json`, `annotations/`), which flow
+through the normal manifest → hash → last-writer-wins path like any
+`.md` file. The rationale: schema defines document *shape* and
+annotations are user *content* — both are meaningless if they don't
+travel with the workspace. Everything else is per-device or
+regenerable. If you add a new file under `.wikiview/`, decide
+deliberately which side of this line it sits on.
+
 ### Embedded views and transclusions
 
 Two related but distinct features, both implemented via the sentinel
@@ -806,8 +837,10 @@ Break any of these and things go wrong in subtle, hard-to-debug ways:
    `toPosix`). Windows callers must normalize before sending.
 3. **Kind is read from the filesystem, never cached independently.**
    If a marker file is deleted, the next tree rebuild reflects it.
-4. **`.wikiview/` never appears in the tree.** Both `workspace.ts`
-   (tree) and `sync/manifest.ts` (sync) exclude it by name.
+4. **`.wikiview/` never appears in the tree.** `workspace.ts` excludes
+   it by name. Sync excludes it too — *except* `schema.json` and
+   `annotations/`, which are workspace content and do sync (see §9 →
+   "The `.wikiview/` directory" and `SYNCED_WIKIVIEW_PATHS`).
 5. **Frontmatter is serialized by a single function** — `serializeMarkdown`
    in `entries.ts` + the equivalents in `files.ts`. No renderer writes
    YAML; no handler hand-assembles a `---` block.
