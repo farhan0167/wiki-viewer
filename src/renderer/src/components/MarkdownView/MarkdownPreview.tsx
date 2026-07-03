@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import 'katex/dist/katex.min.css'
 import './markdown.css'
 import { renderMarkdown } from '@renderer/lib/markdown'
@@ -149,7 +149,7 @@ interface Props {
   embedDepth?: number
 }
 
-export function MarkdownPreview({
+function MarkdownPreviewImpl({
   body,
   docDir,
   workspaceRoot,
@@ -398,3 +398,11 @@ export function MarkdownPreview({
     </div>
   )
 }
+
+// Memoized so annotation-state re-renders in the parent (selection toolbar,
+// resolved highlights — all sharing DocumentPane) don't reconcile the
+// dangerouslySetInnerHTML segments. Re-applying identical innerHTML replaces the
+// text nodes a live selection is anchored to, collapsing it the instant the
+// toolbar appears. Props are kept referentially stable by the parent, so a real
+// content change (body/doc switch) still re-renders.
+export const MarkdownPreview = memo(MarkdownPreviewImpl)

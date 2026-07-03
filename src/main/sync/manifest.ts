@@ -6,6 +6,12 @@
  * package. The ignore file itself is exempt from the dotfile rule and is
  * included in the manifest, so rules stay identical across devices.
  *
+ * `.wikiview/` is excluded *except* for workspace content that must follow
+ * the workspace across devices — `schema.json` (the document shape) and
+ * `annotations/` (highlights + margin notes). Everything else under
+ * `.wikiview/` is device-local (credentials, sync-state, conflicts, staging)
+ * and stays out of the manifest. See `SYNCED_WIKIVIEW_PATHS`.
+ *
  * Size caps: per-file `warnBytes` and `hardSkipBytes` (from SyncConfig or
  * defaults). Hard-skipped files are excluded from the manifest and reported
  * back to the caller via `SkippedFile[]`.
@@ -21,6 +27,15 @@ import { sha256File } from './hash'
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.wikiview', '.DS_Store'])
 const WIKIVIEWIGNORE = '.wikiviewignore'
 const SYNCED_DOTFILES = new Set([WIKIVIEWIGNORE, '.wvdb.json', '.wvschema.json'])
+
+// Paths under the otherwise-local `.wikiview/` dir that *do* sync — they're
+// workspace content, not device state. POSIX, root-relative. A path matches
+// if it equals an entry or sits under one (so all of `annotations/` syncs).
+const SYNCED_WIKIVIEW_PATHS = ['.wikiview/schema.json', '.wikiview/annotations']
+
+function isSyncedWikiviewPath(relPosix: string): boolean {
+  return SYNCED_WIKIVIEW_PATHS.some((p) => relPosix === p || relPosix.startsWith(p + '/'))
+}
 
 export const DEFAULT_SIZE_LIMITS: SyncSizeLimits = {
   warnBytes: 50 * 1024 * 1024,
@@ -55,12 +70,7 @@ async function loadIgnore(root: string): Promise<Ignore | null> {
   }
 }
 
-async function walk(
-  root: string,
-  dir: string,
-  out: string[],
-  ig: Ignore | null
-): Promise<void> {
+async function walk(root: string, dir: string, out: string[], ig: Ignore | null): Promise<void> {
   let dirents: import('fs').Dirent[]
   try {
     dirents = await fs.readdir(dir, { withFileTypes: true })
@@ -69,16 +79,28 @@ async function walk(
   }
   for (const d of dirents) {
     const full = join(dir, d.name)
-    // Exempt wiki-view's own dotfiles (ignore rules, db views, schema) so
-    // they sync — the rest of the dotfile namespace stays filtered.
-    if (!SYNCED_DOTFILES.has(d.name) && isHidden(d.name)) continue
-    if (IGNORED_DIRS.has(d.name)) continue
+    const relPosix = toPosix(relative(root, full))
+    // Workspace content under the otherwise-local `.wikiview/` (schema,
+    // annotations) syncs; everything else there (credentials, sync-state,
+    // conflicts, staging) stays local. This must be checked before the
+    // dotfile/IGNORED_DIRS filters, which would otherwise drop `.wikiview`
+    // and its contents wholesale.
+    const isWikiviewContent = relPosix === '.wikiview' || relPosix.startsWith('.wikiview/')
+    if (isWikiviewContent) {
+      // The `.wikiview` dir itself: descend only to reach allow-listed paths.
+      // Any deeper entry: include only if it's on (or under) the allow-list.
+      if (relPosix !== '.wikiview' && !isSyncedWikiviewPath(relPosix)) continue
+    } else {
+      // Exempt wiki-view's own dotfiles (ignore rules, db views, schema) so
+      // they sync — the rest of the dotfile namespace stays filtered.
+      if (!SYNCED_DOTFILES.has(d.name) && isHidden(d.name)) continue
+      if (IGNORED_DIRS.has(d.name)) continue
+    }
 
     if (ig) {
       // `ignore` expects POSIX paths relative to the root. Directories want
       // a trailing slash for accurate matching of `foo/` patterns.
-      const rel = toPosix(relative(root, full))
-      const test = d.isDirectory() ? rel + '/' : rel
+      const test = d.isDirectory() ? relPosix + '/' : relPosix
       if (ig.ignores(test)) continue
     }
 
@@ -126,12 +148,7 @@ export async function buildLocalManifest(
 
     let hash: string | undefined
     const prior = prev?.entries[relPath]
-    if (
-      prior &&
-      !prior.deleted &&
-      prior.size === size &&
-      prior.mtime === mtime
-    ) {
+    if (prior && !prior.deleted && prior.size === size && prior.mtime === mtime) {
       hash = prior.hash
     }
     if (!hash) {

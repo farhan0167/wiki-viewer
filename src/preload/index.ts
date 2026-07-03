@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
   IpcChannels,
+  type Annotation,
+  type AnnotationFile,
   type AppSettings,
   type CreateEntryArgs,
   type DeleteEntryArgs,
@@ -139,6 +141,13 @@ const api: WikiViewApi = {
     read: (path: string): Promise<ViewDefinition> => ipcRenderer.invoke(IpcChannels.viewRead, path),
     write: (path: string, def: ViewDefinition): Promise<ViewDefinition> =>
       ipcRenderer.invoke(IpcChannels.viewWrite, path, def)
+  },
+
+  annotations: {
+    read: (docPath: string): Promise<AnnotationFile> =>
+      ipcRenderer.invoke(IpcChannels.annotationsRead, docPath),
+    write: (docPath: string, annotations: Annotation[]): Promise<AnnotationFile> =>
+      ipcRenderer.invoke(IpcChannels.annotationsWrite, docPath, annotations)
   },
 
   settings: {

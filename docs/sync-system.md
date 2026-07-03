@@ -79,14 +79,24 @@ Three key ideas to internalize:
 <workspace-root>/
 ├── docs/                    ← your actual wiki content
 ├── .wikiviewignore          ← gitignore-syntax, syncs across devices
-└── .wikiview/               ← never synced; sync's private state
-    ├── workspace.json       ← { workspaceId: UUID, name: "..." }
-    ├── sync.json            ← SyncConfig: bucket, prefix, interval, device
-    ├── credentials.enc      ← safeStorage-encrypted access keys
-    ├── sync-state.json      ← last manifest this device uploaded (S)
-    ├── staging/<uuid>/      ← in-flight downloads, atomic-rename into place
-    └── conflicts/<iso-ts>/  ← LWW losers + first-sync divergences
+└── .wikiview/               ← mostly private state; two paths sync (see below)
+    ├── schema.json          ← SYNCS · custom property types (workspace shape)
+    ├── annotations/         ← SYNCS · highlights + notes, one JSON per doc
+    ├── workspace.json       ← local · { workspaceId: UUID, name: "..." }
+    ├── sync.json            ← local · SyncConfig: bucket, prefix, interval, device
+    ├── credentials.enc      ← local · safeStorage-encrypted access keys
+    ├── sync-state.json      ← local · last manifest this device uploaded (S)
+    ├── link-cache.json      ← local · regenerable link graph cache
+    ├── staging/<uuid>/      ← local · in-flight downloads, atomic-rename into place
+    └── conflicts/<iso-ts>/  ← local · LWW losers + first-sync divergences
 ```
+
+`.wikiview/` is excluded from the manifest walk **except**
+`schema.json` and `annotations/` (the `SYNCED_WIKIVIEW_PATHS`
+allow-list in `manifest.ts`). They're workspace content — the
+document shape and the user's highlights — so they reconcile through
+the same manifest/LWW path as `.md` files. Everything else under
+`.wikiview/` is this device's private sync state and stays local.
 
 ### Remote (inside `<bucket>/<prefix>`)
 
@@ -528,6 +538,11 @@ Two filters decide what goes into the manifest:
 
 1. **Built-in ignores** (hardcoded): `.git/`, `node_modules/`,
    `.wikiview/`, dotfiles/dotfolders. `.DS_Store` explicitly.
+   Exceptions: `.wikiviewignore`, `.wvdb.json`, `.wvschema.json`
+   (the `SYNCED_DOTFILES` set) sync despite the dotfile rule, and
+   `.wikiview/schema.json` + `.wikiview/annotations/` (the
+   `SYNCED_WIKIVIEW_PATHS` allow-list) sync despite the `.wikiview/`
+   exclusion.
 2. **User ignores**: `.wikiviewignore` at workspace root, gitignore
    syntax via the `ignore` npm package. The file itself is exempt
    from the dotfile skip so the ruleset is identical across devices
@@ -552,9 +567,14 @@ adding code to this system, make sure your change preserves them.
 2. **No layer re-serializes file content.** Upload reads raw bytes;
    download writes raw bytes; hash is sha256 of those raw bytes. This
    is what makes Windows↔Mac roundtrips byte-exact.
-3. **`.wikiview/` never appears in the manifest or the tree.** The
-   walker in `manifest.ts` and the tree builder in `workspace.ts` both
-   exclude it unconditionally.
+3. **`.wikiview/` never appears in the tree, and only `schema.json` +
+   `annotations/` from it appear in the manifest.** The tree builder
+   in `workspace.ts` excludes `.wikiview/` unconditionally; the walker
+   in `manifest.ts` excludes it too *except* the `SYNCED_WIKIVIEW_PATHS`
+   allow-list. Device-local state (credentials, sync-state, conflicts,
+   staging) must never enter the manifest — when adding a file under
+   `.wikiview/`, default to local and only allow-list it if it's
+   genuinely workspace content.
 4. **Deletes go through `shell.trashItem`, never `fs.rm`.** This is
    how the user recovers from a botched pull.
 5. **Credentials never leak into `sync.json`, logs, or error

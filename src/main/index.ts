@@ -59,6 +59,8 @@ function invertForBroadcast(
   return [...incoming].map(([target, sources]) => ({ target, sources }))
 }
 import { readView, writeView } from './views'
+import { readAnnotations, writeAnnotations } from './annotations'
+import type { Annotation } from '@shared/types'
 import { readSettings, writeSettings } from './settings'
 import { registerSyncIpc, initSyncForWorkspace } from './sync'
 import { loadOrInitWorkspaceMeta, setWorkspaceName } from './sync/config'
@@ -449,6 +451,19 @@ function registerIpc(): void {
     if (!activeRoot) throw new Error('No active workspace')
     return writeView(activeRoot, path, def)
   })
+
+  ipcMain.handle(IpcChannels.annotationsRead, async (_event, docPath: string) => {
+    if (!activeRoot) throw new Error('No active workspace')
+    return readAnnotations(activeRoot, docPath)
+  })
+
+  ipcMain.handle(
+    IpcChannels.annotationsWrite,
+    async (_event, docPath: string, annotations: Annotation[]) => {
+      if (!activeRoot) throw new Error('No active workspace')
+      return writeAnnotations(activeRoot, docPath, annotations)
+    }
+  )
 
   ipcMain.handle(
     IpcChannels.entryConvertToDatabase,

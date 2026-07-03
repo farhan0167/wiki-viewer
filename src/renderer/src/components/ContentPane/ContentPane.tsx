@@ -119,7 +119,11 @@ export function ContentPane({
               className="h-full w-full"
               style={{ display: activeHtmlEntry?.path === cachedEntry.path ? undefined : 'none' }}
             >
-              <HtmlViewer entry={cachedEntry} externalChangeToken={externalChangeToken} />
+              <HtmlViewer
+                entry={cachedEntry}
+                externalChangeToken={externalChangeToken}
+                isActive={activeHtmlEntry?.path === cachedEntry.path}
+              />
             </div>
           ))}
           {/* All other content — only rendered when active */}
